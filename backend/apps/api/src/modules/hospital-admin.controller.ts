@@ -4,6 +4,7 @@ import {ThrottlerGuard} from '@nestjs/throttler';
 import {JwtGuard,AuthenticatedRequest} from '../security/jwt.guard';
 import {HospitalAdminService} from './hospital-admin.service';
 import {DoctorStatusDto,EnrollDoctorDto} from './governance.dto';
+import { StaffAccountDto } from './onboarding.dto';
 @ApiTags('hospital-administration') @ApiBearerAuth() @UseGuards(JwtGuard,ThrottlerGuard)
 @Controller({path:'hospital-admin',version:'1'})
 export class HospitalAdminController {
@@ -16,6 +17,14 @@ export class HospitalAdminController {
  }
  @Post('hospitals/:code/doctors') enrollDoctor(@Req() req:AuthenticatedRequest,@Param('code') code:string,
    @Body() dto:EnrollDoctorDto){return this.service.enrollDoctor(req.principal,code,dto);}
+ @Post('hospitals/:code/doctor-invitations')
+ inviteDoctor(@Req() req: AuthenticatedRequest, @Param('code') code: string, @Body() dto: StaffAccountDto) {
+   return this.service.inviteNewDoctor(req.principal, code, dto);
+ }
+ @Post('hospitals/:code/doctors/:id/invitation')
+ reissueDoctor(@Req() req: AuthenticatedRequest, @Param('code') code: string, @Param('id', ParseUUIDPipe) id: string) {
+   return this.service.reissueDoctorInvitation(req.principal, code, id);
+ }
  @Patch('hospitals/:code/doctors/:id') updateDoctor(@Req() req:AuthenticatedRequest,@Param('code') code:string,
    @Param('id',ParseUUIDPipe) id:string,@Body() dto:DoctorStatusDto){return this.service.updateDoctor(req.principal,code,id,dto);}
  @Get('hospitals/:code/audit/page') audit(@Req() req:AuthenticatedRequest,@Param('code') code:string,

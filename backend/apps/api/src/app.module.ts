@@ -18,9 +18,16 @@ import {SecurityAuditController} from './modules/security-audit.controller';
 import {SecurityAuditService} from './modules/security-audit.service';
 import {ResearchController} from './modules/research.controller';
 import {ResearchService} from './modules/research.service';
+import { HospitalRegistryController } from './modules/onboarding.controller';
+import { AccountSetupController } from './modules/account-setup.controller';
+import { OnboardingService } from './modules/onboarding.service';
+import { KeycloakAdminService } from './security/keycloak-admin.service';
+import { PatientsController } from './modules/patients.controller';
+import { PatientsService } from './modules/patients.service';
+import { RecordSourceService } from './modules/record-source.service';
 @Module({
  imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]), DbModule],
- controllers: [HealthController, DirectoryController, AccessController, RecordsController, CreateRecordController,AdminController,VerificationController,HospitalAdminController,SecurityAuditController,ResearchController],
- providers: [AccessService, RecordsService, CreateRecordService,HospitalAdminService,SecurityAuditService,ResearchService],
+ controllers: [HealthController, DirectoryController, AccessController, RecordsController, CreateRecordController,AdminController,VerificationController,HospitalAdminController,SecurityAuditController,ResearchController, HospitalRegistryController, AccountSetupController, PatientsController],
+ providers: [AccessService, RecordsService, CreateRecordService,HospitalAdminService,SecurityAuditService,ResearchService, OnboardingService, KeycloakAdminService, PatientsService, RecordSourceService],
 })
 export class AppModule {}

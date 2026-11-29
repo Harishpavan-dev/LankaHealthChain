@@ -28,6 +28,7 @@ function Dashboard() {
   const [audit, setAudit] = useState<AuditEvent[]>([]);
   const [recordType, setRecordType] = useState('');
   const [verifications, setVerifications] = useState<Record<string, Verification>>({});
+  const [openedRecord, setOpenedRecord] = useState<{ id: string; resource: object } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -115,6 +116,18 @@ function Dashboard() {
     </div>)}
   </section>;
 
+  async function openRecord(id: string) {
+    if (openedRecord?.id === id) { setOpenedRecord(null); return; }
+    setOpenedRecord(null);
+    setBusy(true);
+    setError('');
+    try {
+      const { resource } = await api<{ resource: object }>(`/patients/me/records/${id}`);
+      setOpenedRecord({ id, resource });
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+    finally { setBusy(false); }
+  }
+
   return <Shell title="Your medical history" subtitle="Review your records and manage who can access them." role="Patient"
     sections={loaded ? [
       ...(hasPendingRequests ? [requestLink, recordLink] : [recordLink, requestLink]),
@@ -151,7 +164,7 @@ function Dashboard() {
           <div>
             {visibleRecords.map(record => {
               const verification = verifications[record.id];
-              return <div className="record" key={record.id}>
+              return <div key={record.id}><div className="record">
                 <div>
                   <div className="record-title">{resourceLabel(record.resourceType)}</div>
                   <div className="record-meta">{record.hospital.name} · Version {record.recordVersion}</div>
@@ -163,7 +176,12 @@ function Dashboard() {
                       : `Anchor: ${statusLabel(record.anchorStatus)}`}
                   </span>
                   <button className="btn secondary" disabled={busy} onClick={() => verifyAnchor(record.id)}>Verify Cardano</button>
+                  <button className="btn secondary" disabled={busy} onClick={() => openRecord(record.id)}>
+                    {openedRecord?.id === record.id ? 'Hide record' : 'View record'}
+                  </button>
                 </div>
+              </div>
+              {openedRecord?.id === record.id && <pre className="json">{JSON.stringify(openedRecord.resource, null, 2)}</pre>}
               </div>;
             })}
           </div>

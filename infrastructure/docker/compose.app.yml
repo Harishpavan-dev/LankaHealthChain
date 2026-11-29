@@ -12,8 +12,17 @@ services:
   migrate-and-seed:
     <<: *dev-image
     restart: 'no'
-    command: ["sh","-ec","pnpm db:migrate && pnpm db:seed"]
+    command:
+      - sh
+      - -ec
+      - |
+        if [ "$$LHC_SEED_LEGACY_DEMO" = "true" ]; then
+          pnpm db:migrate && pnpm db:seed
+        else
+          pnpm --filter @lhc/database db:migrate
+        fi
     environment:
+      LHC_SEED_LEGACY_DEMO: ${LHC_SEED_LEGACY_DEMO:-true}
       DATABASE_URL: postgresql://lhc_core:${LHC_CORE_DB_PASSWORD:?Set core DB password}@postgres:5432/lankahealthchain_core
       HOSPITAL_NORTHERN_DATABASE_URL: postgresql://lhc_northern:${LHC_NORTHERN_DB_PASSWORD:?Set north DB password}@postgres:5432/hospital_northern
       HOSPITAL_JAFFNA_DATABASE_URL: postgresql://lhc_jaffna:${LHC_JAFFNA_DB_PASSWORD:?Set jaffna DB password}@postgres:5432/hospital_jaffna
@@ -38,6 +47,12 @@ services:
       HOSPITAL_VENUS_URL: ${HOSPITAL_VENUS_INTERNAL_URL:?Set internal URL}
       OIDC_JWKS_URL: ${OIDC_JWKS_INTERNAL_URL:?Set internal JWKS URL}
       OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC issuer}
+      KEYCLOAK_INTERNAL_ISSUER: ${KEYCLOAK_INTERNAL_ISSUER:-}
+      KEYCLOAK_PROVISIONER_CLIENT_ID: ${KEYCLOAK_PROVISIONER_CLIENT_ID:-lhc-provisioner}
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:-}
+      WEB_BASE_URL: ${WEB_BASE_URL:?Set frontend origin}
+      DEFAULT_PHONE_COUNTRY_CODE: ${DEFAULT_PHONE_COUNTRY_CODE:-94}
+      ACCOUNT_INVITATION_TTL_MINUTES: ${ACCOUNT_INVITATION_TTL_MINUTES:-1440}
       CONSENT_MODE: ${CONSENT_MODE:?Set explicit consent mode}
       RESEARCH_MODE: ${RESEARCH_MODE:?Set explicit research mode}
       NODE_ENV: ${NODE_ENV:?Set NODE_ENV}

@@ -1,6 +1,6 @@
 # Database migrations
 
-This is a **synthetic-only four-database demonstration**. All schema changes are versioned forward-only SQL. We have **15 Core migrations** and **3 reusable Hospital migrations**, run against each hospital database independently. Each database has its own `_prisma_migrations` history; do not combine them or give the Core API direct SQL access to hospital stores.
+The Core database stores the onboarding and clinical workflows. The three existing adapters keep independent PostgreSQL databases and migration histories. The Core API reaches legacy stores through their authenticated HTTP adapters. For a Core-only local project, apply the Core migration history once.
 
 ## Core migration history
 
@@ -21,6 +21,8 @@ This is a **synthetic-only four-database demonstration**. All schema changes are
 | `202611220013_anchor_batch_lookup` | Prepared anchor batch recovery indexes |
 | `202611220014_institutional_governance` | Scoped operators, audit, synthetic research grants |
 | `202611220015_background_worker_monitoring` | Scheduled retries, dead-letter tracking, worker heartbeat |
+| `202611220016_dynamic_hospital_patient_registration` | Demographics, indexed E.164 contacts, record attribution and hashed account invitations |
+| `202611290017_hospital_workflows` | Hospital profile, normalized-name matching, Core memberships and revisions, hospital-scoped author foreign key and invitation rotation |
 
 ## Hospital migration history
 
@@ -45,4 +47,4 @@ pnpm db:verify-isolation
 
 Or use the Docker Compose `migrate-and-seed` initialization job. The four DB owners and bootstrap admin must remain isolated. Verify all four histories and run live-stack E2E before claiming DB completion. Do not use `prisma db push` to bypass migrations, rewrite already-applied migration files, or delete existing PostgreSQL volumes without a backup.
 
-All 15 core migrations and three migrations per hospital applied to fresh PostgreSQL databases in the isolated Docker stack. `pnpm db:verify-isolation` confirmed four owner connections and 12 cross-database denials. [Release verification](../testing/RELEASE_VERIFICATION_0.13.md)
+Adding a hospital uses a registry transaction. Legacy consent and audit relations use forward-compatible foreign keys that enforce new writes. Check legacy data integrity before validating those constraints on a deployed database. Run `prisma migrate status` and a Prisma schema diff after an upgrade.

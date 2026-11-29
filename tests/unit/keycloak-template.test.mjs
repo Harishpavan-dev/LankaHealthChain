@@ -17,9 +17,11 @@ test('Keycloak realm is generated from private env, not static URLs or demo pass
   copyFileSync(scriptSrc,scriptDest);copyFileSync(templateSrc,templateDest);
   const origins=['http://localhost:6001'];
   const keys=['PATIENT','DOCTOR','ADMIN','HOSPITAL','AUDITOR','RESEARCHER'];
+  const provisionerSecret = 'temporaryProvisionerExampleSecret';
   writeFileSync(join(temp,'.env'),[
    `WEB_BASE_URL=${origins[0]}`,
    `CORS_ORIGINS=${origins.join(',')}`,
+   `KEYCLOAK_PROVISIONER_CLIENT_SECRET=${provisionerSecret}`,
    ...keys.map(k=>`LHC_DEMO_${k}_PASSWORD=temporaryExampleSecret${k.padEnd(24,'X')}`),
   ].join('\n'));
   const ran=spawnSync(process.execPath,[scriptDest],{cwd:temp,encoding:'utf8'});
@@ -29,10 +31,17 @@ test('Keycloak realm is generated from private env, not static URLs or demo pass
   assert.deepEqual(browser.webOrigins,origins);
   assert.deepEqual(browser.redirectUris,origins.map(o=>`${o}/*`));
   const patient=out.users.find(u=>u.username==='patient');
-  assert.deepEqual(out.users.map(u=>u.username),['patient','doctor','admin','hospital','auditor','researcher']);
-  for(const user of out.users) {
+  const interactiveUsers = out.users.filter(user => !user.serviceAccountClientId);
+  assert.deepEqual(interactiveUsers.map(u=>u.username),['patient','doctor','admin','hospital','auditor','researcher']);
+  for(const user of interactiveUsers) {
    assert.ok(user.firstName && user.lastName, `${user.username} needs a complete Keycloak profile`);
   }
+  const provisioner = out.clients.find(client => client.clientId === 'lhc-provisioner');
+  assert.equal(provisioner.secret, provisionerSecret);
+  assert.equal(provisioner.serviceAccountsEnabled, true);
+  assert.equal(provisioner.standardFlowEnabled, false);
+  assert.deepEqual(out.users.find(user => user.serviceAccountClientId === provisioner.clientId).clientRoles,
+    { 'realm-management': ['manage-users', 'view-realm'] });
   assert.match(patient.credentials[0].value,/temporaryExampleSecretPATIENT/);
   assert.doesNotMatch(patient.credentials[0].value,/DemoPatient123/);
   assert.ok(!readFileSync(templateSrc,'utf8').includes('http://localhost:'));

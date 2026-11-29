@@ -59,6 +59,21 @@
       "key": "staffSubject",
       "value": "44444444-4444-4444-8444-444444444444",
       "type": "string"
+    },
+    {
+      "key": "hospitalId",
+      "value": "00000000-0000-4000-8000-000000000007",
+      "type": "string"
+    },
+    {
+      "key": "setupToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "newPassword",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -918,6 +933,448 @@
         },
         "url": "{{baseUrl}}/api/v1/admin/worker-status",
         "description": "Read nonclinical background worker and outbox status. Required role: network_admin. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "GET /admin/hospitals",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/hospitals",
+        "description": "List the hospital registry, including inactive hospitals. Required role: network_admin. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /admin/hospitals",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/hospitals",
+        "description": "Register a hospital and provision its Keycloak administrator. Required role: network_admin. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Demo Community Clinic\",\n  \"adminFirstName\": \"Sample\",\n  \"adminLastName\": \"Operator\",\n  \"adminEmail\": \"operator@example.invalid\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "PATCH /admin/hospitals/{id}",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/hospitals/{{hospitalId}}",
+        "description": "Edit hospital details or change access status. Required role: network_admin. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"active\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /admin/hospitals/{id}/admin-invitation",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/hospitals/{{hospitalId}}/admin-invitation",
+        "description": "Replace an unused hospital administrator invitation. Required role: network_admin. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /hospital-admin/hospitals/{code}/doctor-invitations",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/hospital-admin/hospitals/{{hospitalCode}}/doctor-invitations",
+        "description": "Create an inactive doctor assignment and Keycloak setup link. Required role: hospital_admin. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"firstName\": \"Sample\",\n  \"lastName\": \"Clinician\",\n  \"email\": \"clinician@example.invalid\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /hospital-admin/hospitals/{code}/doctors/{id}/invitation",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/hospital-admin/hospitals/{{hospitalCode}}/doctors/{{doctorId}}/invitation",
+        "description": "Replace an unused doctor setup link. Required role: hospital_admin. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /account-setup",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "noauth"
+        },
+        "url": "{{baseUrl}}/api/v1/account-setup",
+        "description": "Exchange an unused private setup token for a Keycloak password. Required role: public. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{setupToken}}\",\n  \"password\": \"{{newPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /patients/search",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/patients/search",
+        "description": "Match patient identity using submitted demographics. Required role: verified-doctor. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"givenName\": \"Sample\",\n  \"familyName\": \"Patient\",\n  \"dateOfBirth\": \"1985-06-15\",\n  \"phone\": \"+94771234567\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /patients",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/patients",
+        "description": "Register or enroll a matched patient at the authorized hospital. Required role: verified-doctor. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"givenName\": \"Sample\",\n  \"familyName\": \"Patient\",\n  \"dateOfBirth\": \"1985-06-15\",\n  \"phone\": \"+94771234567\",\n  \"identityVerified\": true,\n  \"email\": \"patient-new@example.invalid\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /patients/{id}/portal-invitation",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/patients/{{patientId}}/portal-invitation",
+        "description": "Issue a one-time setup link for an enrolled patient. Required role: verified-doctor. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /hospital-admin/hospitals/{code}/patients/search",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/hospital-admin/hospitals/{{hospitalCode}}/patients/search",
+        "description": "Match patient identity using submitted demographics. Required role: hospital_admin. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"givenName\": \"Sample\",\n  \"familyName\": \"Patient\",\n  \"dateOfBirth\": \"1985-06-15\",\n  \"phone\": \"+94771234567\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /hospital-admin/hospitals/{code}/patients",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/hospital-admin/hospitals/{{hospitalCode}}/patients",
+        "description": "Register or enroll a matched patient at the authorized hospital. Required role: hospital_admin. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"givenName\": \"Sample\",\n  \"familyName\": \"Patient\",\n  \"dateOfBirth\": \"1985-06-15\",\n  \"phone\": \"+94771234567\",\n  \"identityVerified\": true,\n  \"email\": \"patient-new@example.invalid\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /hospital-admin/hospitals/{code}/patients/{id}/portal-invitation",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/hospital-admin/hospitals/{{hospitalCode}}/patients/{{patientId}}/portal-invitation",
+        "description": "Issue a one-time setup link for an enrolled patient. Required role: hospital_admin. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "GET /records/local",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/records/local?patientId={{patientId}}",
+        "description": "List the latest versions of records authored by the treating doctor. Required role: verified-doctor. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "GET /records/local/{id}",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/records/local/{{recordId}}",
+        "description": "Read the current revision of a record authored by the treating doctor. Required role: verified-doctor. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "PATCH /records/{id}",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/records/{{recordId}}",
+        "description": "Create an immutable version of a record authored by the treating doctor. Required role: verified-doctor. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expectedVersion\": 1,\n  \"resource\": {\n    \"resourceType\": \"Observation\",\n    \"status\": \"amended\",\n    \"code\": {\n      \"text\": \"Synthetic measurement\"\n    },\n    \"valueQuantity\": {\n      \"value\": 125,\n      \"unit\": \"mmHg\"\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET /patients/me/records/{id}",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/patients/me/records/{{recordId}}",
+        "description": "Read an integrity-checked record revision owned by the patient. Required role: patient. Local synthetic-data demo only."
       }
     }
   ]

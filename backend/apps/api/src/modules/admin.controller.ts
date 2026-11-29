@@ -17,12 +17,11 @@ export class AdminController {
  @Get('dependencies')
  async dependencies(@Req() req:AuthenticatedRequest){
   requireRole(req.principal,'network_admin');
-  const codes=['northern','jaffna','venus'] as const;
-  const checks=await Promise.all(codes.map(async code=>{
-   const hospital=await this.data.db.hospital.findUnique({where:{code},select:{code:true,baseUrl:true,active:true}});
-   return probeHospitalReadiness(hospital,code);
-  }));
-  return {status:checks.every(c=>c.status==='ready')?'ready':'degraded',hospitals:checks,
+  const adapters=await this.data.db.hospital.findMany({
+   where:{baseUrl:{not:''}},select:{code:true,baseUrl:true,active:true},orderBy:{code:'asc'},
+  });
+  const checks=await Promise.all(adapters.map(hospital=>probeHospitalReadiness(hospital,hospital.code)));
+  return {status:checks.every(c=>c.status!=='unavailable')?'ready':'degraded',hospitals:checks,
    clinicalDataExposed:false};
  }
 

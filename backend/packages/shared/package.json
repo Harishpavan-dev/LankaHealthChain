@@ -26,7 +26,12 @@
     "./doctor-policy": "./dist/doctor-policy.js",
     "./governance": "./dist/governance.js",
     "./worker-policy": "./dist/worker-policy.js",
-    "./runtime-config": "./dist/runtime-config.js"
+    "./runtime-config": "./dist/runtime-config.js",
+    "./phone": "./dist/phone.js",
+    "./invitation": "./dist/invitation.js",
+    "./hospital-registry": "./dist/hospital-registry.js",
+    "./patient-matching": "./dist/patient-matching.js",
+    "./password-policy": "./dist/password-policy.js"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -102,6 +107,21 @@
       ],
       "runtime-config": [
         "dist/runtime-config.d.ts"
+      ],
+      "phone": [
+        "dist/phone.d.ts"
+      ],
+      "patient-matching": [
+        "dist/patient-matching.d.ts"
+      ],
+      "password-policy": [
+        "dist/password-policy.d.ts"
+      ],
+      "invitation": [
+        "dist/invitation.d.ts"
+      ],
+      "hospital-registry": [
+        "dist/hospital-registry.d.ts"
       ]
     }
   }

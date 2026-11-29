@@ -2,6 +2,7 @@
 import { useEffect,useState,type FormEvent } from 'react';
 import { api } from '@/lib/auth';
 import { Shell,Gate,Metric } from '@/components/portal';
+import { HospitalRegistry } from '@/components/hospital-registry';
 type Hospital={id:string;code:string;name:string};
 type DependencyHealth={status:'ready'|'degraded';hospitals:{code:string;status:'ready'|'disabled'|'unavailable'}[];clinicalDataExposed:false};
 type WorkerStatus={status:'offline'|'stale'|'degraded'|'healthy';queued:number;deadLettered:number;prepared:number;lastSuccessAt:string|null;lastErrorCode:string|null;totalPrepared:number};
@@ -76,8 +77,7 @@ function Dashboard(){
   <div className="record-title">{h.code.charAt(0).toUpperCase()+h.code.slice(1)} hospital API</div>
   <span className="pill" data-tone={h.status==='ready'?'success':h.status==='unavailable'?'error':undefined}>{h.status}</span>
  </div>)}{!dependencies&&<p className="muted">Hospital readiness has not yet been confirmed.</p>}</div>
- <div className="section-head"><h2 id="hospital-directory">Hospital directory</h2></div>
- <div className="card" aria-busy={loading}>{hospitals.length===0?<p className="empty">{loading?'Loading hospitals…':'No hospitals are enrolled.'}</p>:hospitals.map(h=><div key={h.id} className="record"><div><div className="record-title">{h.name}</div><div className="record-meta">{h.code}</div></div></div>)}</div>
+ <HospitalRegistry onChange={refresh} />
  <div className="section-head"><h2 id="hospital-operators">Hospital operators</h2></div>
  <details className="card"><summary className="record-title">Assign a hospital administrator</summary>
  <p className="muted">Keycloak identity must independently receive the hospital_admin role. This grants only one hospital's governance scope.</p>

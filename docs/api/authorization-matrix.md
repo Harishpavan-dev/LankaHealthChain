@@ -33,6 +33,18 @@
 
 Roles are not substitutable: an operator cannot use a `network_admin` token to obtain patient records, and a `security_auditor` cannot view doctor details or patient identities. `hospital_admin` requires both a valid Keycloak role AND an active `HospitalOperator` DB mapping.
 
+## Onboarding and clinical records
+
+| Endpoint | Authorization |
+| --- | --- |
+| `GET/POST /admin/hospitals`, `PATCH /admin/hospitals/{id}`, `POST /admin/hospitals/{id}/admin-invitation` | Network Admin |
+| `POST /hospital-admin/hospitals/{code}/doctor-invitations`, `POST /hospital-admin/hospitals/{code}/doctors/{id}/invitation` | Hospital Admin with an active assignment at the selected hospital |
+| `POST /patients/search`, `POST /patients`, `POST /patients/{id}/portal-invitation` | Active, verified Doctor at an active hospital. Patient portal invitations require local enrollment. |
+| `POST /hospital-admin/hospitals/{code}/patients` and its search and portal invitation routes | Hospital Admin with an active assignment at the selected hospital |
+| `POST /account-setup` | Valid, unexpired and unused invitation with a current assignment |
+| `GET /records/local`, `GET /records/local/{id}`, `PATCH /records/{id}` | Active, verified Doctor at the treating hospital. Clinical records are scoped to their author and the local patient enrollment. |
+| `GET /patients/me/records/{id}` | Patient who owns the record revision |
+
 **Synthetic demo only:** Real research requires independent authorization and ethics review. None of these routes represents a production-compliant personal-health-data workflow.
 
 ## v0.10 background worker authorization

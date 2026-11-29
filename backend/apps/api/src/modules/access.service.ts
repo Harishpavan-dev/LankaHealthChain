@@ -38,10 +38,11 @@ export class AccessService {
      if(existing.clientRequestFingerprint!==fingerprint) throw new ConflictException('Idempotency-Key reused for a different request');
      return existing;
    }
-   const patient = await this.data.db.patient.findUnique({ where: { id: body.patientId } });
-   if (!patient) throw new NotFoundException('Patient not enrolled');
-   const identityCount = await this.data.db.patientIdentityMap.count({ where: { patientId: patient.id } });
-   if (!identityCount) throw new BadRequestException('Patient has no enrolled hospital identity');
+   const patient = await this.data.db.patient.findFirst({
+     where: { id: body.patientId, identities: { some: { hospitalId: doctor.hospitalId } } },
+     select: { id: true },
+   });
+   if (!patient) throw new NotFoundException('Patient is not enrolled at the treating hospital');
    try {return await this.data.db.$transaction(async tx => {
      const request = await tx.accessRequest.create({ data: {
        patientId: patient.id, doctorId: doctor.id, purpose: body.purpose,

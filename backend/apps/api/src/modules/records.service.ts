@@ -1,20 +1,34 @@
-import { readJsonResponseBounded } from '@lhc/shared/bounded-json';
 import { mapBounded } from '@lhc/shared/bounded-concurrency';
 import { BadRequestException } from '@nestjs/common';
-import { permittedHospitalUrl } from '@lhc/shared/hospital-endpoints';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { CoreDbService } from '../database/db.service';
 import { AccessService } from './access.service';
 import { Principal } from '../security/jwt.guard';
+import { requireRole } from '../security/roles';
 import { isConsentValid } from '@lhc/shared/authorization';
 import { isDoctorOperational } from '@lhc/shared/doctor-policy';
-import { verifyCommitment } from '@lhc/shared/crypto';
-import { issueRecordToken } from '@lhc/shared/internal-token';
-import { isSupportedFhirResource,fhirPatientReference } from '@lhc/shared/fhir';
+import { RecordSourceService } from './record-source.service';
 
 @Injectable()
 export class RecordsService {
- constructor(private readonly data: CoreDbService, private readonly access: AccessService) {}
+ constructor(private readonly data: CoreDbService, private readonly access: AccessService, private readonly source: RecordSourceService) {}
+ async forPatient(principal: Principal, id: string) {
+   requireRole(principal, 'patient');
+   const record = await this.data.db.medicalRecordIndex.findFirst({
+     where: { id, patient: { authSubject: principal.sub } }, include: { hospital: true },
+   });
+   if (!record) throw new NotFoundException('Record not found');
+   const mapping = await this.data.db.patientIdentityMap.findUnique({
+     where: { patientId_hospitalId: { patientId: record.patientId, hospitalId: record.hospitalId } },
+   });
+   if (!mapping) throw new ConflictException('Missing hospital identity mapping');
+   const resource = await this.source.load(record, record.hospital, mapping.localPatientRef);
+   await this.data.db.auditEvent.create({ data: {
+     actorSub: principal.sub, patientId: record.patientId, hospitalId: record.hospitalId,
+     recordIndexId: id, action: 'PATIENT_RECORD_VIEWED', outcome: 'LOCAL_INTEGRITY_VALID',
+   } });
+   return { resource, recordVersion: record.recordVersion, anchorStatus: record.anchorStatus };
+ }
  async forAccessRequest(principal:Principal, requestId:string, page?:{limit:number;cursor?:string}) {
    const doctor = await this.access.registeredDoctor(principal);
    const request = await this.data.db.accessRequest.findUnique({where:{id:requestId},include:{consent:true}});
@@ -56,29 +70,13 @@ export class RecordsService {
      })) throw new ForbiddenException('Consent revoked, expired, or out of scope');
      const mapping = identities.find(i=>i.hospitalId===record.hospitalId);
      if (!mapping) throw new ConflictException('Missing hospital identity mapping');
-     if (!record.hospital.active) throw new ServiceUnavailableException('Source hospital not active');
-     const signedToken = issueRecordToken({
-       hospitalCode:record.hospital.code, externalRecordId:record.remoteRecordId, localPatientId:mapping.localPatientRef,
-       resourceType:record.resourceType,version:record.recordVersion,
-     },process.env[`HOSPITAL_${record.hospital.code.toUpperCase()}_TOKEN_SECRET`] || '');
-     const url = permittedHospitalUrl(record.hospital.code,record.hospital.baseUrl,`/internal/v1/records/${encodeURIComponent(record.remoteRecordId)}`);
-     url.searchParams.set('version',String(record.recordVersion));
-     // All URLs are enrolled by a network administrator (not user-provided) to mitigate SSRF.
-     let resource: unknown;
+     let resource;
      try {
-       const response = await fetch(url, {headers:{authorization:`Bearer ${signedToken}`},redirect:'error',signal:AbortSignal.timeout(5000)});
-       if (!response.ok) throw new Error(`Hospital returned ${response.status}`);
-       resource = await readJsonResponseBounded(response);
-     } catch {
-       await this.audit(principal.sub,request.patientId,requestId,record.id,'SOURCE_UNAVAILABLE');
-       throw new ServiceUnavailableException('Hospital record currently unavailable');
-     }
-     if (!isSupportedFhirResource(resource) || resource.resourceType!==record.resourceType ||
-         !verifyCommitment(resource,record.nonceHex,record.integrityCommitment) ||
-         resource.id!==record.remoteRecordId ||
-         fhirPatientReference(resource)!==`Patient/${mapping.localPatientRef}`) {
-       await this.audit(principal.sub,request.patientId,requestId,record.id,'INTEGRITY_MISMATCH');
-       throw new ConflictException('Record integrity validation failed');
+       resource = await this.source.load(record, record.hospital, mapping.localPatientRef);
+     } catch (error) {
+       await this.audit(principal.sub, request.patientId, requestId, record.id,
+         error instanceof ConflictException ? 'INTEGRITY_MISMATCH' : 'SOURCE_UNAVAILABLE');
+       throw error;
      }
      // Prevent record release if consent changed during outbound hospital call.
      const latest = await this.data.db.consent.findUnique({where:{id:consentId}});
@@ -91,20 +89,23 @@ export class RecordsService {
      }
      // IMPORTANT: local integrity check != Cardano confirmation.
      await this.audit(principal.sub,request.patientId,requestId,record.id,'LOCAL_INTEGRITY_VALID');
-     return {recordId:record.id,sourceHospital:record.hospital.name,
+     return {recordId:record.id,clinicalRecordId:record.rootRecordId ?? record.id,recordVersion:record.recordVersion,sourceHospital:record.hospital.name,
        resource,integrity:{localHash:'MATCH',cardano:record.anchorStatus},
        consentVerification:'LOCAL_DEMO_NOT_MIDNIGHT'};
    });
    // Final gate after every asynchronous hospital response: do not emit a
    // partially authorized batch if a consent was revoked mid-flight OR if a
    // network administrator has disabled the doctor or treating hospital.
-   const [finalDoctor,finalHospital,finalConsent]=await Promise.all([
+   const sourceIds = [...new Set(records.map(record => record.hospitalId))];
+   const [finalDoctor,finalHospital,finalConsent,activeSources]=await Promise.all([
      this.data.db.doctor.findUnique({where:{id:doctor.id},select:{id:true,hospitalId:true,active:true,verified:true}}),
      this.data.db.hospital.findUnique({where:{id:doctor.hospitalId},select:{id:true,active:true}}),
      this.data.db.consent.findUnique({where:{id:consentId}}),
+     this.data.db.hospital.count({where:{id:{in:sourceIds},active:true}}),
    ]);
    if(!isDoctorOperational(finalDoctor,finalHospital))
      throw new ForbiddenException('Doctor or hospital authorization was withdrawn during retrieval');
+   if (activeSources !== sourceIds.length) throw new ServiceUnavailableException('A source hospital was deactivated during retrieval');
    if(records.some(r=>!isConsentValid(finalConsent,{patientId:request.patientId,
        doctorId:doctor.id,hospitalId:doctor.hospitalId,purpose:request.purpose,
        resourceType:r.resourceType,now:new Date()})) ||

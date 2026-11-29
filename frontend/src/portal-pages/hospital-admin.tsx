@@ -2,9 +2,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '@/lib/auth';
 import { Gate, Metric, Shell } from '@/components/portal';
+import { PatientRegistration } from '@/components/patient-registration';
+import { formValues, SetupInvitation, TextField, type Invitation } from '@/components/onboarding-fields';
 
 type Hospital = { id: string; code: string; name: string };
-type Doctor = { id: string; displayName: string; verified: boolean; active: boolean };
+type Doctor = { id: string; displayName: string; email?: string; verified: boolean; active: boolean };
 type Page<T> = { items: T[]; nextCursor: string | null };
 type Overview = { doctors: number; verifiedDoctors: number; unverifiedDoctors: number; pendingRequests: number };
 type Audit = { id: string; action: string; outcome: string; targetKind: string; createdAt: string };
@@ -34,7 +36,7 @@ function Dashboard() {
   }, []);
 
   return <Shell title="Hospital administration" subtitle="Manage your hospital’s clinicians and review administrative activity." role="Hospital Admin"
-    sections={code ? [['doctor-directory', 'Doctor directory'], ['hospital-audit', 'Administration audit']] : []}>
+    sections={code ? [['doctor-directory', 'Doctor directory'], ['patient-registration', 'Patient registration'], ['hospital-audit', 'Administration audit']] : []}>
     {!hospitals && <section className="card">
       {error ? <><p className="notice error" role="alert">{error}</p><button className="btn secondary" onClick={() => loadAssignments()}>Retry assignments</button></> : <p role="status">Loading hospital assignments…</p>}
     </section>}
@@ -61,6 +63,7 @@ function HospitalWorkspace({ code }: { code: string }) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [invitation, setInvitation] = useState<Invitation | null>(null);
   const prefix = `/hospital-admin/hospitals/${encodeURIComponent(code)}`;
 
   function listDoctors(filters: Filters, cursor?: string, signal?: AbortSignal) {
@@ -149,7 +152,34 @@ function HospitalWorkspace({ code }: { code: string }) {
         <Metric label="Pending requests" value={overview.pendingRequests} />
       </div>
       <details className="card">
-        <summary className="record-title">Add doctor</summary>
+        <summary className="record-title">Register and invite a doctor</summary>
+        <form onSubmit={event => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const values = formValues(form);
+          void run(async () => {
+            const doctor = await api<Doctor & { invitation: Invitation }>(`${prefix}/doctor-invitations`, {
+              method: 'POST', body: JSON.stringify(values),
+            });
+            setInvitation(doctor.invitation);
+            form.reset();
+            setSuccess(`${doctor.displayName} registered. Verify and activate the doctor to grant clinical access.`);
+            const filters: Filters = { query: '', status: 'unverified' };
+            setDraft(filters);
+            await refresh(filters);
+          });
+        }}>
+          <div className="form-grid">
+            <TextField label="First name" name="firstName" required maxLength={59} />
+            <TextField label="Last name" name="lastName" required maxLength={59} />
+            <TextField label="Login email" name="email" required type="email" maxLength={254} />
+          </div>
+          <button className="btn" disabled={busy}>Create doctor and setup link</button>
+        </form>
+      </details>
+      {invitation && <SetupInvitation key={invitation.setupUrl} invitation={invitation} />}
+      <details className="card">
+        <summary className="record-title">Link an existing Keycloak account</summary>
         <p className="muted">Ask the doctor for the Keycloak account ID shown in their Doctor workspace. New profiles start inactive and unverified.</p>
         <form aria-label="Add doctor" onSubmit={enroll}>
           <div className="form-grid">
@@ -172,7 +202,7 @@ function HospitalWorkspace({ code }: { code: string }) {
         </form>
         {directory?.items.length === 0 && <p className="empty">No doctors match these filters.</p>}
         {directory?.items.map(doctor => <div className="record" key={doctor.id}>
-          <div><div className="record-title">{doctor.displayName}</div><div className="record-meta">{doctor.active ? 'Active' : 'Inactive'} · {doctor.verified ? 'Verified' : 'Needs verification'}</div></div>
+          <div><div className="record-title">{doctor.displayName}</div><div className="record-meta">{doctor.active ? 'Active' : 'Inactive'} · {doctor.verified ? 'Verified' : 'Needs verification'}</div><div className="record-meta">{doctor.id}</div></div>
           {edit?.id === doctor.id ? <form aria-label={`Edit ${doctor.displayName}`} onSubmit={event => {
             event.preventDefault();
             updateDoctor(doctor, { displayName: edit.name.trim() }, 'Doctor profile updated.');
@@ -180,6 +210,9 @@ function HospitalWorkspace({ code }: { code: string }) {
             <div className="field"><label htmlFor="edit-doctor-name">Display name</label><input autoFocus id="edit-doctor-name" className="input" required minLength={3} maxLength={120} value={edit.name} onChange={event => setEdit({ id: doctor.id, name: event.target.value })} /></div>
             <div className="actions"><button className="btn" disabled={busy || edit.name.trim().length < 3 || edit.name.trim() === doctor.displayName}>Save name</button><button type="button" className="btn secondary" disabled={busy} onClick={() => setEdit(null)}>Cancel</button></div>
           </form> : <div className="actions">
+            {doctor.email && <button className="btn secondary" disabled={busy} onClick={() => run(async () => {
+              setInvitation(await api<Invitation>(`${prefix}/doctors/${doctor.id}/invitation`, { method: 'POST' }));
+            })}>Replace pending invitation</button>}
             <button className="btn secondary" disabled={busy} onClick={() => setEdit({ id: doctor.id, name: doctor.displayName })}>Edit name</button>
             {!doctor.verified && !doctor.active && <button className="btn" disabled={busy} onClick={() => {
               if (window.confirm(`Verify ${doctor.displayName} and activate their hospital access?`)) updateDoctor(doctor, { verified: true, active: true }, 'Doctor verified and activated.');
@@ -197,6 +230,7 @@ function HospitalWorkspace({ code }: { code: string }) {
           setDirectory({ ...page, items: [...directory.items, ...page.items], filters: directory.filters });
         })}>Load more doctors</button>}
       </section>
+      <PatientRegistration prefix={`${prefix}/patients`} />
       <div className="section-head"><h2 id="hospital-audit">Hospital administration audit</h2><button className="btn secondary" disabled={busy} onClick={() => run(() => refresh(directory?.filters ?? allDoctors))}>Refresh</button></div>
       <section className="card">
         {audit?.items.length === 0 && <p className="empty">No administrative changes yet.</p>}
