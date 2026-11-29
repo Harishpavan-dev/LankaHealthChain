@@ -7,9 +7,10 @@
 ## Start here
 
 1. Read the **[English Installation Guide](docs/installation-guide.md)**.
-2. Review the **[Project Structure](docs/project-structure.md)** to understand folder ownership.
+2. Review the **[Architecture and database relationships](docs/architecture/system-design.md)** and [project structure](docs/project-structure.md).
 3. Run the local Docker demo with unique generated credentials (commands below).
 4. See the [API documentation](docs/api/README.md) and [current verification status](docs/testing/RELEASE_VERIFICATION_0.13.md).
+5. See the [extended workflow verification report](docs/testing/master-workflow-verification.md) for the hospital lifecycle, multi-hospital clinician, browser, and blockchain checks.
 
 ## Easy-to-understand project layout
 
@@ -58,7 +59,7 @@ Frontend and backend are separate **folders within one monorepo**, not separate 
 | Hospital database package | `backend/packages/hospital-database` | Hospital Prisma schema and migrations |
 | Server shared utilities | `backend/packages/shared` | Validation, cryptography, FHIR, access policy |
 
-The core backend follows a **modular monolith architecture**. Hospital instances and the async preparation worker are separate services where isolation is useful; additional microservices are intentionally deferred until justified by actual performance and deployment needs.
+The Core API is a modular monolith. Register hospitals and staff from the role workspaces, and use the same patient ID across hospital enrollments. New hospitals store versioned FHIR records in Core PostgreSQL. The existing hospital adapters serve legacy datasets, and the Cardano worker prepares integrity proofs from the outbox.
 
 ## Quick start — local development only
 

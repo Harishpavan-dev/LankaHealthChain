@@ -51,7 +51,10 @@ export function Shell({ title, subtitle, children, role, sections = [] }: {
     <main className="main" id="overview" tabIndex={-1}>
       <header className="top">
         <h1>{title}</h1>
-        <AuthButton className="btn secondary logout" action={() => auth.logout({ redirectUri: window.location.origin })}>Sign out</AuthButton>
+        <div className="actions logout">
+          <AuthButton className="btn secondary" action={() => auth.accountManagement()}>Account settings</AuthButton>
+          <AuthButton className="btn secondary" action={() => auth.logout({ redirectUri: window.location.origin })}>Sign out</AuthButton>
+        </div>
         <p className="subtitle">{subtitle}</p>
       </header>
       <p className="environment-notice" role="note">This environment uses synthetic records and demo consent.</p>

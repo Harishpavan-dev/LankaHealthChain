@@ -1,4 +1,4 @@
-> **v0.12.0**: 40 implemented source-level API operations, including institution governance, de-identified security audits and synthetic-only research aggregates. Full running-server conformance tests still pending.
+> API v1 includes hospital and clinician onboarding, account setup, patient registration, record revisions, consent exchange, and existing governance operations.
 
 # HTTP API v1 – Developer documentation
 
@@ -11,7 +11,7 @@
 - Liveness: `GET /health` (process only; not DB availability)
 - Readiness: `GET /health/ready` (Core PostgreSQL query; 503 if unavailable)
 - Versioning: URI version `/api/v1`; future breaking changes use `/api/v2`.
-- All endpoints except `/health` and `/health/ready` require `Authorization: Bearer <OIDC access token>`.
+- Public routes are `GET /health`, `GET /health/ready` and `POST /account-setup`. The setup route requires a valid one-time token in its JSON body and is rate-limited. Other routes require `Authorization: Bearer <OIDC access token>`.
 
 ## Authentication / authorization
 
@@ -32,6 +32,10 @@
 - Use `POST /records` with the **same explicit FHIR resource `id` and content** when retrying a timed-out create. A conflicting retry is rejected; a missing Core index after a Hospital success requires operator reconciliation.
 
 ## Main workflow
+
+Register hospitals at `/admin/hospitals` and provision clinicians under `/hospital-admin/hospitals/{code}/doctor-invitations`. Patient searches are POST requests so submitted demographics stay out of URLs. Use the authenticated doctor's `/patients/search` and `/patients` endpoints or their hospital-admin equivalents. The registration body must include `identityVerified: true`.
+
+Doctors list their latest authored revisions through `GET /records/local?patientId=…` and open a record through `GET /records/local/{id}`. `PATCH /records/{id}` takes the current `expectedVersion` and new FHIR resource and creates a distinct revision. Patients read an owned revision through `GET /patients/me/records/{id}`.
 
 1. Verified doctor creates `POST /access-requests` (pending, 24-hour approval deadline).
 2. Patient reads `GET /patients/me/access-requests` and approves `POST /access-requests/{id}/approve`.
@@ -62,7 +66,11 @@ The internal hospital service now also supports `GET /health/ready` which checks
 
 ## Postman Collection
 
-The version-controlled [`lankahealthchain.postman_collection.json`](lankahealthchain.postman_collection.json) contains **40** synthetic-only examples generated from the canonical API specification. Import it into Postman and set `accessToken` to a short-lived locally obtained development access token. Use **only** the local test stack. Do not export a collection with populated access tokens or real patient data.
+The version-controlled [Postman collection](lankahealthchain.postman_collection.json) contains 84 requests generated from the canonical API specification. Populate credentials and invitation tokens only in your local test environment. Clear sensitive values before exporting.
+
+Doctor requests can pass `X-Hospital-Id` from `GET /doctors/me/hospitals`. The header selects an eligible membership, which the API checks against Keycloak subject, clinician verification, and active hospital status. The selection is required when more than one membership is eligible.
+
+The hospital application lifecycle uses `POST /admin/hospitals` and `PATCH /admin/hospitals/{id}/lifecycle`. The first approved activation returns the setup invitation. Referrals have separate patient and hospital transitions. Audit case endpoints return redacted evidence, and research approval issues an expiring snapshot of suppressed synthetic counts.
 
 Regenerate after API contract changes with `pnpm docs:postman`. The unit suite asserts exact operation parity and deterministic output.
 

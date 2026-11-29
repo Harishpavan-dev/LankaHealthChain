@@ -7,22 +7,40 @@ import { CoreDbService } from '../database/db.service';
 import {EnrollOperatorDto,CreateResearchGrantDto,ResourceStatusDto} from './governance.dto';
 import { probeHospitalReadiness } from '@lhc/shared/hospital-readiness';
 import {ANCHOR_WORKER_ID,workerOperationalStatus,parseWorkerPollMs} from '@lhc/shared/worker-policy';
+import { IsInt, Max, Min } from 'class-validator';
+class NetworkPolicyDto {
+ @IsInt() @Min(1) @Max(72) requestDecisionHours!:number;
+}
 /** Deliberately exposes only aggregate operational counts: no clinical payloads. */
 @ApiTags('administration') @ApiBearerAuth() @UseGuards(JwtGuard,ThrottlerGuard)
 @Controller({path:'admin',version:'1'})
 export class AdminController {
  constructor(private readonly data:CoreDbService){}
+ @Get('policy')
+ async policy(@Req() req:AuthenticatedRequest) {
+   requireRole(req.principal,'network_admin');
+   return await this.data.db.networkPolicy.findUnique({where:{id:1},select:{requestDecisionHours:true}}) ?? { requestDecisionHours:24 };
+ }
+ @Patch('policy')
+ async updatePolicy(@Req() req:AuthenticatedRequest,@Body() dto:NetworkPolicyDto) {
+   requireRole(req.principal,'network_admin');
+   return this.data.db.$transaction(async tx=>{
+     const updated=await tx.networkPolicy.upsert({where:{id:1},create:dto,update:dto});
+     await tx.administrativeAuditEvent.create({data:{actorSub:req.principal.sub,action:'NETWORK_POLICY_UPDATED',
+       targetKind:'NETWORK_POLICY',targetId:'1',outcome:'SUCCESS'}});
+     return updated;
+   });
+ }
  /** Administration-only operational dependency view. No internal hostnames or
   * clinical data are returned to the browser. */
  @Get('dependencies')
  async dependencies(@Req() req:AuthenticatedRequest){
   requireRole(req.principal,'network_admin');
-  const codes=['northern','jaffna','venus'] as const;
-  const checks=await Promise.all(codes.map(async code=>{
-   const hospital=await this.data.db.hospital.findUnique({where:{code},select:{code:true,baseUrl:true,active:true}});
-   return probeHospitalReadiness(hospital,code);
-  }));
-  return {status:checks.every(c=>c.status==='ready')?'ready':'degraded',hospitals:checks,
+  const adapters=await this.data.db.hospital.findMany({
+   where:{baseUrl:{not:''}},select:{code:true,baseUrl:true,active:true},orderBy:{code:'asc'},
+  });
+  const checks=await Promise.all(adapters.map(hospital=>probeHospitalReadiness(hospital,hospital.code)));
+  return {status:checks.every(c=>c.status!=='unavailable')?'ready':'degraded',hospitals:checks,
    clinicalDataExposed:false};
  }
 
@@ -121,15 +139,31 @@ export class AdminController {
  @Get('summary')
  async summary(@Req() req:AuthenticatedRequest){
   requireRole(req.principal,'network_admin');
-  const [hospitals,verifiedDoctors,patients,recordReferences,pendingConsents,pendingAnchors]=await Promise.all([
+  const today = new Date();
+  today.setUTCHours(0,0,0,0);
+  const since = new Date(today.getTime() - 6 * 86400000);
+  const [hospitals,verifiedDoctors,patients,recordReferences,pendingConsents,pendingAnchors,registeredHospitals,
+    doctorMemberships,activeConsents,dailyRecords,confirmedAnchors,trend]=await Promise.all([
    this.data.db.hospital.count({where:{active:true}}),
    this.data.db.doctor.count({where:{verified:true,active:true}}),
    this.data.db.patient.count(),
    this.data.db.medicalRecordIndex.count(),
    this.data.db.accessRequest.count({where:{status:'PENDING',decisionDeadlineAt:{gt:new Date()}}}),
    this.data.db.medicalRecordIndex.count({where:{anchorStatus:'PENDING'}}),
+   this.data.db.hospital.count(),
+   this.data.db.doctor.count(),
+   this.data.db.consent.count({where:{status:'ACTIVE',expiresAt:{gt:new Date()}}}),
+   this.data.db.medicalRecordIndex.count({where:{createdAt:{gte:today},rootRecordId:null}}),
+   this.data.db.medicalRecordIndex.count({where:{anchorStatus:'CONFIRMED'}}),
+   this.data.db.$queryRaw<Array<{day:string;count:number}>>`
+     SELECT to_char(date_trunc('day', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+            count(*)::integer AS count
+       FROM "MedicalRecordIndex"
+      WHERE "createdAt" >= ${since} AND "rootRecordId" IS NULL
+      GROUP BY day ORDER BY day`,
   ]);
   return {hospitals,verifiedDoctors,patients,recordReferences,pendingConsents,pendingAnchors,
+   registeredHospitals,doctorMemberships,activeConsents,dailyRecords,confirmedAnchors,trend,
    clinicalDataExposed:false,consentMode:process.env.CONSENT_MODE==='local-demo'?'LOCAL_DEMO':'UNCONFIGURED'};
  }
 }

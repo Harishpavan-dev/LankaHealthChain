@@ -43,6 +43,11 @@ anchored based on local metadata alone.
 `sign-submit-preprod.sh` builds and signs a genuine metadata transaction **only
 when Cardano node + funded Preprod wallet + secure signing-key file are provided**.
 Submission requires the explicit `LHC_SUBMIT_PREPROD=YES_I_APPROVE_TESTNET` switch.
+The default submission transport is the local Cardano node. Set
+`LHC_CARDANO_SUBMISSION_PROVIDER=mesh` and export a Preprod
+`BLOCKFROST_PREPROD_PROJECT_ID` to submit the same signed bytes through Mesh SDK.
+Build the worker before using this option. Keep artifacts in their private batch
+directory so retries reuse the same signed transaction and transaction hash.
 After Blockfrost reports on-chain inclusion, run `register-confirmed-anchor.ts`
 with the private inclusion-proof manifest and confirmed TX hash. It verifies the
 *actual* Preprod metadata against each private proof before updating `RecordAnchor`

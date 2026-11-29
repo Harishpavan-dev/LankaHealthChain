@@ -20,7 +20,9 @@ export class ResearchService {
    return {projectName:g.projectName,purpose:g.purpose,expiresAt:g.expiresAt,mode:'SYNTHETIC_AGGREGATES_ONLY',clinicalDataExposed:false};
  }
  async aggregates(principal:Principal){
-   await this.authorizedGrant(principal);
+   const grant=await this.authorizedGrant(principal);
+   if (Array.isArray(grant.dataset)) return {resourceCounts:grant.dataset,minimumCellSize:RESEARCH_MIN_CELL,
+     suppressedSmallCells:true,mode:'SYNTHETIC_AGGREGATES_ONLY',clinicalDataExposed:false,unit:'PATIENTS'};
    const grouped=await this.data.db.medicalRecordIndex.groupBy({by:['resourceType'],_count:{id:true}});
    const approved=suppressSmallCells(grouped.map(g=>({resourceType:g.resourceType,count:g._count.id})),RESEARCH_MIN_CELL);
    // Do not return suppressed values, exact small counts, patient IDs or patient-level rows.

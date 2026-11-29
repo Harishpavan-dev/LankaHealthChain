@@ -1,7 +1,7 @@
 /** Small FHIR R4 subset for an entirely synthetic hackathon demonstration.
  * NOT a replacement for HL7 profile/terminology validation at a real hospital.
  */
-const TYPES = ['Observation','DiagnosticReport','MedicationRequest','AllergyIntolerance','Condition'] as const;
+const TYPES = ['Observation','DiagnosticReport','MedicationRequest','AllergyIntolerance','Condition','Encounter','DocumentReference'] as const;
 const REF = /^Patient\/[a-zA-Z0-9._-]{1,80}$/;
 const ID = /^[a-zA-Z0-9._-]{1,64}$/;
 const isObject = (value:unknown): value is Record<string,unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -41,6 +41,22 @@ function codeable(value:unknown):boolean {
  return Array.isArray(value.coding) && value.coding.length>0 && value.coding.length<=10 &&
    value.coding.some((v:unknown)=>isObject(v) && typeof v.code==='string' && v.code.length>0 && v.code.length<=128);
 }
+
+function inlineDocument(resource: Record<string, unknown>): boolean {
+ const content = resource.content;
+ if (!Array.isArray(content) || content.length !== 1 || !isObject(content[0])) return false;
+ const attachment = content[0].attachment;
+ if (!isObject(attachment) || attachment.url !== undefined || typeof attachment.data !== 'string' ||
+     attachment.data.length > 174764 || !/^[A-Za-z0-9+/]+={0,2}$/.test(attachment.data)) return false;
+ const bytes = Buffer.from(attachment.data, 'base64');
+ if (bytes.toString('base64') !== attachment.data || bytes.length > 131072 || attachment.size !== bytes.length) return false;
+ if (attachment.contentType === 'application/pdf')
+   return bytes.subarray(0, 5).toString('ascii') === '%PDF-' && bytes.subarray(-1024).includes(Buffer.from('%%EOF'));
+ if (attachment.contentType === 'image/png')
+   return bytes.length >= 45 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' &&
+     bytes.subarray(12, 16).toString('ascii') === 'IHDR' && bytes.subarray(-8, -4).toString('ascii') === 'IEND';
+ return false;
+}
 /** Lightweight demo-write validation (bounded JSON, minimal mandatory R4 fields).
  * A production gateway must use actual FHIR R4 profiles, terminology and signature checks.
  */
@@ -66,6 +82,13 @@ export function validateDemoClinicalWrite(resource:unknown, maxBytes=256*1024):r
     (codeable(resource.medicationCodeableConcept) || (isObject(resource.medicationReference) && typeof resource.medicationReference.reference==='string'));
   case 'Condition': return codeable(resource.code);
   case 'AllergyIntolerance': return codeable(resource.code);
+  case 'Encounter':
+   return ['planned','arrived','triaged','in-progress','onleave','finished','cancelled','entered-in-error','unknown'].includes(resource.status as string) &&
+     isObject(resource.class) && resource.class.system === 'http://terminology.hl7.org/CodeSystem/v3-ActCode' &&
+     ['AMB','EMER','IMP','VR','HH'].includes(resource.class.code as string) &&
+     Array.isArray(resource.reasonCode) && resource.reasonCode.length > 0 && resource.reasonCode.length <= 10 && resource.reasonCode.every(codeable);
+  case 'DocumentReference':
+   return ['current','superseded','entered-in-error'].includes(resource.status as string) && inlineDocument(resource);
   default: return false;
  }
 }

@@ -27,7 +27,7 @@ export function isConsentValid(consent: ConsentState | null | undefined, ctx: Re
   return Number.isFinite(expiry) && ctx.now.getTime() < expiry;
 }
 
-export const ALLOWED_FHIR_TYPES = ['Observation', 'DiagnosticReport', 'MedicationRequest', 'AllergyIntolerance', 'Condition'] as const;
+export const ALLOWED_FHIR_TYPES = ['Observation', 'DiagnosticReport', 'MedicationRequest', 'AllergyIntolerance', 'Condition', 'Encounter', 'DocumentReference'] as const;
 
 export function validateRequestedTypes(types: string[]): boolean {
   return types.length > 0 && types.length <= ALLOWED_FHIR_TYPES.length &&

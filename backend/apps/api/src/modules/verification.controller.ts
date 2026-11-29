@@ -1,4 +1,4 @@
-import { Controller,Get,Param,ParseUUIDPipe,Req,UseGuards,NotFoundException,ForbiddenException } from '@nestjs/common';
+import { Controller,Get,Param,ParseUUIDPipe,Req,UseGuards,NotFoundException,ForbiddenException,ServiceUnavailableException } from '@nestjs/common';
 import { ApiBearerAuth,ApiTags } from '@nestjs/swagger';
 import { ThrottlerGuard,Throttle } from '@nestjs/throttler';
 import { JwtGuard,AuthenticatedRequest } from '../security/jwt.guard';
@@ -20,6 +20,8 @@ export class VerificationController {
     if(!owner || owner.id!==record.patientId)throw new NotFoundException('Record reference not found');
   }else{
     const doctor=await this.access.registeredDoctor(req.principal);
+    if (process.env.CONSENT_MODE !== 'local-demo')
+      throw new ServiceUnavailableException('Midnight verifier is not configured');
     const valid=await this.data.db.consent.findFirst({where:{patientId:record.patientId,doctorId:doctor.id,
       hospitalId:doctor.hospitalId,status:'ACTIVE',revokedAt:null,expiresAt:{gt:new Date()},
       allowedTypes:{has:record.resourceType}}});

@@ -2,10 +2,15 @@
 import { useEffect,useState,type FormEvent } from 'react';
 import { api } from '@/lib/auth';
 import { Shell,Gate,Metric } from '@/components/portal';
+import { HospitalRegistry } from '@/components/hospital-registry';
+import { ResearchRequests } from '@/components/research-requests';
+import { NetworkPolicy } from '@/components/network-policy';
 type Hospital={id:string;code:string;name:string};
 type DependencyHealth={status:'ready'|'degraded';hospitals:{code:string;status:'ready'|'disabled'|'unavailable'}[];clinicalDataExposed:false};
 type WorkerStatus={status:'offline'|'stale'|'degraded'|'healthy';queued:number;deadLettered:number;prepared:number;lastSuccessAt:string|null;lastErrorCode:string|null;totalPrepared:number};
-type Summary={hospitals:number;verifiedDoctors:number;patients:number;recordReferences:number;pendingConsents:number;pendingAnchors:number;consentMode:string};
+type Summary={hospitals:number;verifiedDoctors:number;patients:number;recordReferences:number;pendingConsents:number;pendingAnchors:number;
+  registeredHospitals:number;doctorMemberships:number;dailyRecords:number;confirmedAnchors:number;activeConsents:number;
+  trend:{day:string;count:number}[];consentMode:string};
 type Operator={id:string;authSubject:string;active:boolean;hospital:{code:string;name:string}};
 type ResearchGrant={id:string;authSubject:string;projectName:string;active:boolean;expiresAt:string};
 export function App(){
@@ -52,19 +57,30 @@ function Dashboard(){
  }
  return <Shell title="Network overview" subtitle="Monitor hospital readiness and manage administrative access." role="Network Admin"
   sections={[
-   ['network-status','Network status'],['background-processing','Background processing'],['hospital-readiness','Hospital readiness'],
-   ['hospital-directory','Hospital directory'],['hospital-operators','Hospital operators'],['research-approvals','Research approvals'],
+   ['network-status','Network status'],['network-policy','Access request policy'],['background-processing','Background processing'],['hospital-readiness','Hospital readiness'],
+   ['hospital-directory','Hospital directory'],['hospital-operators','Hospital operators'],['research-requests','Research requests'],['research-approvals','Research approvals'],
   ]}>
  {error&&<div className="notice error" role="alert">{error}</div>}
  {success&&<div className="notice" role="status">{success}</div>}
  <div className="section-head"><h2 id="network-status">Network status</h2><button className="btn secondary" onClick={refresh} disabled={loading||busy}>{loading?'Refreshing…':'Refresh'}</button></div>
  <div className="metric-grid" aria-busy={loading}>
-  <Metric label="Enrolled hospitals" value={summary?hospitals.length:'—'}/>
+  <Metric label="Registered hospitals" value={summary?.registeredHospitals??'—'}/>
+  <Metric label="Active hospitals" value={summary?.hospitals??'—'}/>
+  <Metric label="Doctor assignments" value={summary?.doctorMemberships??'—'}/>
   <Metric label="Verified clinicians" value={summary?.verifiedDoctors??'—'}/>
-  <Metric label="Synthetic patients" value={summary?.patients??'—'}/>
+  <Metric label="Registered patients" value={summary?.patients??'—'}/>
+  <Metric label="New records today (UTC)" value={summary?.dailyRecords??'—'}/>
+  <Metric label="Pending access requests" value={summary?.pendingConsents??'—'}/>
+  <Metric label="Active consents" value={summary?.activeConsents??'—'}/>
   <Metric label="Record references" value={summary?.recordReferences??'—'}/>
   <Metric label="Pending Cardano anchors" value={summary?.pendingAnchors??'—'}/>
+  <Metric label="Confirmed record anchors" value={summary?.confirmedAnchors??'—'}/>
  </div>
+ {summary&&<section className="card"><h2>New records over the last seven days (UTC)</h2>
+  {!summary.trend.length?<p className="empty">No new records during this period.</p>:summary.trend.map(item=>
+    <div className="record" key={item.day}><span>{item.day}</span><span>{item.count}</span></div>)}
+ </section>}
+ <NetworkPolicy />
  <div className="section-head"><h2 id="background-processing">Background processing</h2></div>
  <div className="card" aria-label="Cardano preparation worker status">
   <div className="record"><div><div className="record-title">Cardano batch preparation</div><div className="record-meta">Offline Merkle proof preparation</div></div><span className="pill" data-tone={worker?.status==='healthy'?'success':worker?'warning':undefined}>{worker?.status??'Not checked'}</span></div>
@@ -76,8 +92,7 @@ function Dashboard(){
   <div className="record-title">{h.code.charAt(0).toUpperCase()+h.code.slice(1)} hospital API</div>
   <span className="pill" data-tone={h.status==='ready'?'success':h.status==='unavailable'?'error':undefined}>{h.status}</span>
  </div>)}{!dependencies&&<p className="muted">Hospital readiness has not yet been confirmed.</p>}</div>
- <div className="section-head"><h2 id="hospital-directory">Hospital directory</h2></div>
- <div className="card" aria-busy={loading}>{hospitals.length===0?<p className="empty">{loading?'Loading hospitals…':'No hospitals are enrolled.'}</p>:hospitals.map(h=><div key={h.id} className="record"><div><div className="record-title">{h.name}</div><div className="record-meta">{h.code}</div></div></div>)}</div>
+ <HospitalRegistry onChange={refresh} />
  <div className="section-head"><h2 id="hospital-operators">Hospital operators</h2></div>
  <details className="card"><summary className="record-title">Assign a hospital administrator</summary>
  <p className="muted">Keycloak identity must independently receive the hospital_admin role. This grants only one hospital's governance scope.</p>
@@ -87,6 +102,7 @@ function Dashboard(){
  <button className="btn" disabled={busy||loading||!operatorHospital||operatorSubject.trim().length<5} onClick={()=>request('/admin/operators','POST',{authSubject:operatorSubject.trim(),hospitalCode:operatorHospital})}>Assign scoped operator</button></details>
  <section className="card" aria-label="Hospital operators">{operators.length===0?<p className="empty">No hospital operators registered.</p>:operators.map(o=><div className="record" key={o.id}><div><div className="record-title">{o.hospital.name}</div><div className="record-meta">Subject: {o.authSubject} · {o.active?'Active':'Revoked'}</div></div>
  <button className="btn secondary" disabled={busy} onClick={()=>request(`/admin/operators/${o.id}/status`,'PATCH',{active:!o.active})}>{o.active?'Revoke':'Restore'}</button></div>)}</section>
+ <ResearchRequests reviewer />
  <div className="section-head"><h2 id="research-approvals">Synthetic research approvals</h2></div>
  <details className="card"><summary className="record-title">Approve a synthetic-data-only research grant</summary>
  <p className="muted">Production use remains disabled. This is not ethics or institutional approval.</p>

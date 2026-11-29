@@ -20,10 +20,6 @@ async function main() {
   configuredHttpBase(requiredConfig('OIDC_ISSUER'), 'OIDC_ISSUER', production, true);
   if (process.env.OIDC_JWKS_URL) configuredHttpBase(requiredConfig('OIDC_JWKS_URL'), 'OIDC_JWKS_URL', production, true);
   requiredConfig('OIDC_AUDIENCE');
-  for (const code of ['NORTHERN','JAFFNA','VENUS']) {
-    const key = requiredConfig(`HOSPITAL_${code}_TOKEN_SECRET`);
-    if (Buffer.byteLength(key, 'utf8') < 32) throw new Error(`HOSPITAL_${code}_TOKEN_SECRET must be at least 32 characters`);
-  }
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.enableShutdownHooks();
   app.use((_req:Request,res:Response,next:NextFunction)=>{
@@ -36,7 +32,7 @@ async function main() {
   const origins = parseCorsOrigins(process.env.CORS_ORIGINS, production);
   app.enableCors({
     origin: origins, methods: ['GET','POST','PATCH','OPTIONS'],
-    allowedHeaders: ['Authorization','Content-Type','Idempotency-Key'],
+    allowedHeaders: ['Authorization','Content-Type','Idempotency-Key','X-Hospital-Id'],
     exposedHeaders: ['X-Request-ID'], credentials: false,
   });
   // Register after request headers and CORS so parser errors get the same headers as route errors.

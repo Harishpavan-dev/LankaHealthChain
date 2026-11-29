@@ -30,6 +30,7 @@ services:
     ports:
       - '127.0.0.1:${KEYCLOAK_HOST_PORT:?Set Keycloak host port}:8080'
     volumes:
+      - keycloak-data:/opt/keycloak/data
       - ../../private/keycloak-import:/opt/keycloak/data/import:ro
 
   midnight-proof-server:
@@ -40,3 +41,4 @@ services:
 
 volumes:
   pgdata:
+  keycloak-data:

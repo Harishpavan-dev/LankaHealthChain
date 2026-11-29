@@ -19,6 +19,11 @@ export function canonicalJson(value: unknown): string {
   throw new Error('Unsupported JSON value');
 }
 
+/** Plain canonical SHA-256 used for fast off-chain integrity checks. */
+export function canonicalHash(value: unknown): string {
+  return createHash('sha256').update(canonicalJson(value), 'utf8').digest('hex');
+}
+
 export function computeCommitment(resource: unknown, nonceHex: string): string {
   if (!/^[a-f0-9]{64}$/i.test(nonceHex)) throw new Error('Expected a 32-byte nonce');
   const canonical = Buffer.from(canonicalJson(resource), 'utf8');

@@ -3,12 +3,17 @@ import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { JwtGuard, AuthenticatedRequest } from '../security/jwt.guard';
 import { AccessService } from './access.service';
+import { RecordsService } from './records.service';
 import { CreateAccessRequestDto } from './access.dto';
 
 @ApiTags('access') @ApiBearerAuth() @UseGuards(JwtGuard, ThrottlerGuard)
 @Controller({ version:'1' })
 export class AccessController {
- constructor(private readonly svc: AccessService) {}
+ constructor(private readonly svc: AccessService, private readonly records: RecordsService) {}
+ @Get('doctors/me/hospitals')
+ doctorHospitals(@Req() req: AuthenticatedRequest, @Query('cursor', new ParseUUIDPipe({ optional: true })) cursor?: string) {
+   return this.svc.doctorHospitals(req.principal, cursor);
+ }
  @Post('access-requests') @Throttle({default:{limit:10,ttl:60000}})
  @ApiHeader({name:'Idempotency-Key',required:false,description:'Doctor-scoped retry key (8-128 chars); same key must use same payload'})
  create(@Req() req:AuthenticatedRequest, @Body() body:CreateAccessRequestDto,
@@ -18,6 +23,10 @@ export class AccessController {
    @Query('limit') limit?:string,@Query('cursor') cursor?:string){return this.svc.minePage(req.principal,limit,cursor);}
  @Get('patients/me/access-requests') pending(@Req() req:AuthenticatedRequest) {return this.svc.pending(req.principal);}
  @Get('patients/me/timeline') timeline(@Req() req:AuthenticatedRequest) {return this.svc.timeline(req.principal);}
+ @Get('patients/me/records/:id')
+ patientRecord(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+   return this.records.forPatient(req.principal, id);
+ }
  @Get('patients/me/timeline/page') timelinePage(@Req() req:AuthenticatedRequest,
    @Query('limit') limit?:string,@Query('cursor') cursor?:string){return this.svc.timelinePage(req.principal,limit,cursor);}
  @Get('patients/me/consents') consents(@Req() req:AuthenticatedRequest) {return this.svc.myConsents(req.principal);}

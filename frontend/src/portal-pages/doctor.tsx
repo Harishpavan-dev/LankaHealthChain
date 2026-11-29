@@ -1,12 +1,16 @@
 'use client';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, ApiError, auth } from '@/lib/auth';
+import { api, ApiError, auth, selectDoctorHospital } from '@/lib/auth';
 import { Gate, Metric, Shell } from '@/components/portal';
 import { resourceLabel, statusLabel } from '@/lib/display-labels';
+import { PatientRegistration } from '@/components/patient-registration';
+import { LocalRecords } from '@/components/local-records';
+import { Referrals } from '@/components/referrals';
 
 type AccessRequest = { id: string; status: string; purpose: string; requestedTypes: string[]; createdAt: string; decisionDeadlineAt: string };
 type RecordResult = {
   recordId: string;
+  recordVersion?: number;
   sourceHospital: string;
   resource: { resourceType: string };
   integrity: { localHash: string; cardano: string };
@@ -15,14 +19,54 @@ type RecordsPage = { items: RecordResult[]; nextCursor: string | null };
 type Submission = { body: string; id: string };
 
 const demoPatientId = process.env.NEXT_PUBLIC_DEMO_PATIENT_ID ?? '';
-const resourceTypes = ['Observation', 'DiagnosticReport', 'MedicationRequest', 'AllergyIntolerance', 'Condition'];
+const resourceTypes = ['Observation', 'DiagnosticReport', 'MedicationRequest', 'AllergyIntolerance', 'Condition', 'Encounter', 'DocumentReference'];
 const patientIdPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 
 export function App() {
   return <Gate role="Doctor"><Dashboard /></Gate>;
 }
 
+type Membership = { id: string; hospital: { id: string; name: string } };
+type MembershipPage = { items: Membership[]; nextCursor: string | null };
+
 function Dashboard() {
+  const [memberships, setMemberships] = useState<MembershipPage | null>(null);
+  const [selected, setSelected] = useState('');
+  const [error, setError] = useState('');
+  async function load(cursor?: string, signal?: AbortSignal) {
+    setError('');
+    try {
+      const page = await api<MembershipPage>(`/doctors/me/hospitals${cursor ? '?cursor=' + cursor : ''}`, { signal });
+      if (signal?.aborted) return;
+      if (!cursor) {
+        const hospital = page.items[0]?.hospital.id;
+        selectDoctorHospital(hospital);
+        setSelected(hospital ?? '');
+      }
+      setMemberships(prior => cursor && prior ? { ...page, items: [...prior.items, ...page.items] } : page);
+    } catch (error) { if (!signal?.aborted) setError(error instanceof Error ? error.message : String(error)); }
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(undefined, controller.signal);
+    return () => { controller.abort(); selectDoctorHospital(); };
+  }, []);
+  if (!memberships) return <Shell title="Clinical workspace" subtitle="Select your hospital." role="Doctor">
+    {error ? <><p role="alert">{error}</p><button className="btn" onClick={() => load()}>Retry</button></> : <p role="status">Loading hospital assignments…</p>}
+  </Shell>;
+  return <ClinicalDashboard key={selected} scope={<>
+    {error && <p role="alert">{error}</p>}
+    {memberships.items.length > 0 && <label className="field">Treating hospital
+      <select className="input" value={selected} onChange={event => {
+        selectDoctorHospital(event.target.value);
+        setSelected(event.target.value);
+      }}>{memberships.items.map(({ hospital }) => <option key={hospital.id} value={hospital.id}>{hospital.name}</option>)}</select>
+    </label>}
+    {memberships.nextCursor && <button className="btn secondary" onClick={() => load(memberships.nextCursor!)}>More hospital assignments</button>}
+  </>} />;
+}
+
+function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
   const [requests, setRequests] = useState<AccessRequest[] | null>(null);
   const [requestPatientId, setRequestPatientId] = useState(demoPatientId);
   const [recordPatientId, setRecordPatientId] = useState(demoPatientId);
@@ -136,12 +180,16 @@ function Dashboard() {
     } finally { setAction(null); }
   }
 
-  return <Shell title="Clinical workspace" subtitle="Request record access and add synthetic observations." role="Doctor"
+  return <Shell title="Clinical workspace" subtitle="Register patients, manage your records, and request access to records across hospitals." role="Doctor"
     sections={[
+      ['patient-registration', 'Patient registration'],
       ['request-title', 'Request access'],
       ['observation-title', 'Add an observation'],
+      ['local-records', 'Your clinical records'],
+      ['referrals', 'Referrals'],
       ['request-history', 'Previous requests'],
     ]}>
+    {scope}
     {error && <p className="notice error" role="alert">{error}</p>}
     {historyError && <p className="notice error" role="alert">{historyError}</p>}
     {success && <p className="notice" role="status">{success}</p>}
@@ -149,6 +197,7 @@ function Dashboard() {
       <Metric label="Access requests" value={requests?.length ?? '—'} href="#request-history" />
       <Metric label="Approved requests" value={requests?.filter(request => request.status === 'APPROVED').length ?? '—'} />
     </div>
+    {!accessBlocked && <PatientRegistration onSelect={id => { setRequestPatientId(id); setRecordPatientId(id); }} />}
     <div className="form-pair">
       <form className="card" aria-labelledby="request-title" onSubmit={createRequest}>
         <h2 id="request-title">Request record access</h2>
@@ -166,12 +215,12 @@ function Dashboard() {
 
       <div>
         <form className="card" aria-labelledby="observation-title" onSubmit={createObservation}>
-          <h2 id="observation-title">Add a synthetic observation</h2>
+          <h2 id="observation-title">Add a blood pressure observation</h2>
           <div className="form-grid">
             <div className="field"><label htmlFor="observation-patient">Patient ID</label><input id="observation-patient" className="input" required pattern={patientIdPattern} value={recordPatientId} onChange={event => setRecordPatientId(event.target.value)} /></div>
             <div className="field"><label htmlFor="systolic">Systolic pressure (mmHg)</label><input id="systolic" className="input" type="number" required min="1" max="300" value={systolic} onChange={event => setSystolic(event.target.value)} /></div>
           </div>
-          <button className="btn" disabled={action !== null || accessBlocked}>{action === 'record' ? 'Saving…' : 'Save synthetic observation'}</button>
+          <button className="btn" disabled={action !== null || accessBlocked}>{action === 'record' ? 'Saving…' : 'Save observation'}</button>
         </form>
         {accountId && <details className="card">
           <summary className="record-title">My enrollment details</summary>
@@ -182,6 +231,8 @@ function Dashboard() {
         </details>}
       </div>
     </div>
+    {!accessBlocked && <LocalRecords patientId={recordPatientId} idPattern={patientIdPattern} onPatientChange={setRecordPatientId} />}
+    {!accessBlocked && <Referrals patientId={recordPatientId} />}
 
     <div className="section-head"><h2 id="request-history">Previous requests</h2><button className="btn secondary" disabled={refreshing || action !== null} onClick={() => refresh()}>{refreshing ? 'Refreshing…' : 'Refresh'}</button></div>
     <section className="card" aria-labelledby="request-history" aria-busy={refreshing}>
@@ -193,11 +244,11 @@ function Dashboard() {
       </div>)}
     </section>
     {activeRequest && <section className="card" aria-busy={action === 'read'}>
-      <h2>Authorized synthetic records</h2>
+      <h2>Authorized records</h2>
       {!records && <p className="empty" role="status">Loading authorized records…</p>}
       {records?.items.length === 0 && <p className="empty">No matching records for this request.</p>}
       {records?.items.map(record => <details key={record.recordId} className="record-detail">
-        <summary>{resourceLabel(record.resource.resourceType)} · {record.sourceHospital}</summary>
+        <summary>{resourceLabel(record.resource.resourceType)} · {record.sourceHospital}{record.recordVersion ? ` · Version ${record.recordVersion}` : ''}</summary>
         <p className="muted">Local integrity {record.integrity.localHash} · Cardano {record.integrity.cardano}</p>
         <pre className="json">{JSON.stringify(record.resource, null, 2)}</pre>
       </details>)}

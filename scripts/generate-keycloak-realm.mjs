@@ -30,6 +30,19 @@ const browser=realm.clients.find(c=>c.clientId==='lhc-web');
 if(!browser)throw Error('Missing lhc-web client');
 browser.redirectUris=origins.map(origin=>`${origin}/*`);
 browser.webOrigins=origins;
+const provisionerId=env.KEYCLOAK_PROVISIONER_CLIENT_ID || 'lhc-provisioner';
+realm.loginWithEmailAllowed=true;
+realm.duplicateEmailsAllowed=false;
+realm.bruteForceProtected=true;
+realm.clients.push({
+ clientId:provisionerId,enabled:true,protocol:'openid-connect',publicClient:false,
+ clientAuthenticatorType:'client-secret',secret:required('KEYCLOAK_PROVISIONER_CLIENT_SECRET'),
+ serviceAccountsEnabled:true,standardFlowEnabled:false,directAccessGrantsEnabled:false,
+});
+realm.users.push({
+ username:`service-account-${provisionerId}`,enabled:true,serviceAccountClientId:provisionerId,
+ clientRoles:{'realm-management':['manage-users','view-realm']},
+});
 const accountVars={
  patient:'LHC_DEMO_PATIENT_PASSWORD',
  doctor:'LHC_DEMO_DOCTOR_PASSWORD',

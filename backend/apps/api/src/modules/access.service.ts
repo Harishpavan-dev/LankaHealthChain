@@ -18,11 +18,22 @@ export class AccessService {
  }
  async registeredDoctor(principal: Principal) {
    requireRole(principal, 'doctor');
-   const doc = await this.data.db.doctor.findUnique({ where: { authSubject: principal.sub } });
-   if (!doc || !doc.active || !doc.verified) throw new ForbiddenException('Doctor verification required');
-   const hospital = await this.data.db.hospital.findUnique({where:{id:doc.hospitalId},select:{id:true,active:true}});
-   if(!isDoctorOperational(doc,hospital)) throw new ForbiddenException('Requesting hospital is inactive');
-   return doc;
+   const eligible = await this.data.db.doctor.findMany({
+     where: { authSubject: principal.sub, hospitalId: principal.hospitalId, active: true, verified: true, hospital: { active: true } },
+     take: 2,
+   });
+   if (!eligible.length) throw new ForbiddenException('No verified doctor assignment at this hospital');
+   if (eligible.length > 1) throw new BadRequestException('Select the hospital for this operation');
+   return eligible[0];
+ }
+ async doctorHospitals(principal: Principal, cursor?: string) {
+   requireRole(principal, 'doctor');
+   const rows = await this.data.db.doctor.findMany({
+     where: { authSubject: principal.sub, active: true, verified: true, hospital: { active: true }, id: cursor ? { gt: cursor } : undefined },
+     select: { id: true, hospital: { select: { id: true, code: true, name: true } } },
+     orderBy: { id: 'asc' }, take: 51,
+   });
+   return pageResult(rows, 50);
  }
  async create(principal: Principal, body: CreateAccessRequestDto, rawKey?:string) {
    let key:string|undefined;
@@ -38,21 +49,24 @@ export class AccessService {
      if(existing.clientRequestFingerprint!==fingerprint) throw new ConflictException('Idempotency-Key reused for a different request');
      return existing;
    }
-   const patient = await this.data.db.patient.findUnique({ where: { id: body.patientId } });
-   if (!patient) throw new NotFoundException('Patient not enrolled');
-   const identityCount = await this.data.db.patientIdentityMap.count({ where: { patientId: patient.id } });
-   if (!identityCount) throw new BadRequestException('Patient has no enrolled hospital identity');
+   const patient = await this.data.db.patient.findFirst({
+     where: { id: body.patientId, identities: { some: { hospitalId: doctor.hospitalId } } },
+     select: { id: true },
+   });
+   if (!patient) throw new NotFoundException('Patient is not enrolled at the treating hospital');
    try {return await this.data.db.$transaction(async tx => {
+     const policy = await tx.networkPolicy.findUnique({ where: { id: 1 }, select: { requestDecisionHours: true } });
      const request = await tx.accessRequest.create({ data: {
        patientId: patient.id, doctorId: doctor.id, purpose: body.purpose,
        requestedTypes: body.requestedTypes, requestedDurationMinutes: body.requestedDurationMinutes,
        clientRequestKey:key,clientRequestFingerprint:fingerprint,
-       decisionDeadlineAt: decisionDeadline(),
+       decisionDeadlineAt: decisionDeadline(new Date(), policy?.requestDecisionHours),
      }});
      await tx.auditEvent.create({ data: {
        patientId: patient.id, actorSub: principal.sub, action: 'ACCESS_REQUEST_CREATED',
-       requestId: request.id, outcome: 'PENDING',
+       hospitalId: doctor.hospitalId, doctorId: doctor.id, requestId: request.id, outcome: 'PENDING',
      }});
+     await tx.patientNotification.create({data:{patientId: patient.id, kind:'ACCESS_REQUEST_RECEIVED'}});
      return request;
    });} catch(error){
      // Two replicas racing to insert the same key: read the winner.
@@ -122,8 +136,10 @@ export class AccessService {
        allowedTypes: request.requestedTypes, status:'ACTIVE', expiresAt,
      }});
      await tx.auditEvent.create({ data: {
-       patientId: patient.id, actorSub: principal.sub, requestId, action:'CONSENT_APPROVED_LOCAL_DEMO', outcome:'ACTIVE',
+       patientId: patient.id, actorSub: principal.sub, requestId, hospitalId:request.doctor.hospitalId,
+       doctorId:request.doctorId, action:'CONSENT_APPROVED_LOCAL_DEMO', outcome:'ACTIVE',
      }});
+     await tx.patientNotification.create({data:{patientId:patient.id,kind:'LOCAL_CONSENT_APPROVED'}});
      return { ...consent, verificationMode:'LOCAL_DEMO_NOT_MIDNIGHT' };
    });
  }
@@ -134,6 +150,7 @@ export class AccessService {
      const updated = await tx.accessRequest.updateMany({ where:{ id:requestId, patientId:patient.id, status:'PENDING', decisionDeadlineAt:{gt:new Date()} }, data:{status:'REJECTED'} });
      if (!updated.count) throw new ConflictException('Pending request not found');
      await tx.auditEvent.create({ data:{patientId:patient.id,actorSub:principal.sub,requestId,action:'ACCESS_REQUEST_REJECTED',outcome:'DENIED'} });
+     await tx.patientNotification.create({data:{patientId:patient.id,kind:'ACCESS_REQUEST_REJECTED'}});
      return { status:'REJECTED' };
    });
  }
@@ -146,7 +163,9 @@ export class AccessService {
      const updated = await tx.consent.updateMany({ where:{id:consentId,status:'ACTIVE'}, data:{status:'REVOKED',revokedAt:new Date()} });
      if (!updated.count) throw new ConflictException('Consent already revoked');
      await tx.accessRequest.update({where:{id:consent.requestId},data:{status:'REVOKED'}});
-     await tx.auditEvent.create({ data:{patientId:patient.id,actorSub:principal.sub,requestId:consent.requestId,action:'CONSENT_REVOKED_LOCAL_DEMO',outcome:'REVOKED'} });
+     await tx.auditEvent.create({ data:{patientId:patient.id,actorSub:principal.sub,requestId:consent.requestId,hospitalId:consent.hospitalId,
+       doctorId:consent.doctorId,action:'CONSENT_REVOKED_LOCAL_DEMO',outcome:'REVOKED'} });
+     await tx.patientNotification.create({data:{patientId:patient.id,kind:'LOCAL_CONSENT_REVOKED'}});
      return { status:'REVOKED', verificationMode:'LOCAL_DEMO_NOT_MIDNIGHT' };
    });
  }
@@ -218,8 +237,14 @@ export class AccessService {
    }
    const items=await this.data.db.auditEvent.findMany({where:{patientId:patient.id},
      orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1,
+     select:{id:true,requestId:true,action:true,outcome:true,createdAt:true,hospital:{select:{name:true}}},
      ...(cursor?{skip:1,cursor:{id:cursor}}:{}),
    });
-   return pageResult(items,limit);
+   const page=pageResult(items,limit);
+   const ids=page.items.flatMap(item=>item.requestId?[item.requestId]:[]);
+   const requests=ids.length ? await this.data.db.accessRequest.findMany({where:{id:{in:ids},patientId:patient.id},
+     select:{id:true,purpose:true}}) : [];
+   const purposes=new Map(requests.map(item=>[item.id,item.purpose]));
+   return {...page,items:page.items.map(({requestId,...item})=>({...item,purpose:requestId?purposes.get(requestId):undefined}))};
  }
 }

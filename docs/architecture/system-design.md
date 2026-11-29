@@ -1,73 +1,98 @@
-# LankaHealthChain System Design – Engineering Decision Record
+﻿# LankaHealthChain architecture
 
-**Status:** Development prototype, 22 November 2026. **Real hospitals are not integrated.**
-
-## Logical architecture
+LankaHealthChain uses one Next.js application and one NestJS API. PostgreSQL holds the hospital registry, global patient profiles, tenant assignments, FHIR revisions, consent, and audit history. Keycloak handles browser authentication and credentials. The existing worker prepares Cardano batches from a PostgreSQL outbox.
 
 ```mermaid
-flowchart TD
-  P[React Patient Portal]-->A[NestJS /api/v1]
-  D[React Doctor Portal]-->A
-  N[Network Admin Portal]-->A
-  A-->K[Keycloak OIDC / JWKS]
-  A-->C[(PostgreSQL Core DB - metadata only)]
-  A-->|signed 45-second hospital-scoped token + shared replay ledger|H1[Hospital Northern API]
-  A-->|signed token|H2[Hospital Jaffna API]
-  A-->|signed token|H3[Hospital Venus API]
-  H1-->DB1[(Northern PostgreSQL)]
-  H2-->DB2[(Jaffna PostgreSQL)]
-  H3-->DB3[(Venus PostgreSQL)]
-  C-. batch commit .->CARD[Cardano Preprod operator scripts]
-  P-. future proof .->MID[Midnight Ledger 9 contract - UNDEPLOYED]
+flowchart LR
+  Staff["Six Next.js workspaces"] -->|OIDC authorization code with PKCE| IdP["Keycloak"]
+  Staff -->|REST and bearer token| API["NestJS modular monolith"]
+  API -->|Scoped transactions| DB[("Core PostgreSQL")]
+  API -->|Confidential provisioning client| IdP
+  API -->|Allowlisted signed requests| Legacy["Existing hospital adapters"]
+  Legacy --> LegDB[("Existing hospital PostgreSQL databases")]
+  Worker["Cardano batch worker"] --> DB
+  Worker --> Batches["Private Merkle batch artifacts"]
+  Batches --> Operator["Operator submission and verification"]
+  Operator --> Cardano["Cardano Preprod"]
 ```
 
-The three hospital APIs and their data are synthetic simulator endpoints, not live hospital connections. At MVP scale the databases may reside on the same PostgreSQL process but use four distinct databases and four distinct login roles. In a real consortium each hospital would own its database, firewall and API adapter.
+The NestJS modules share a Prisma client and transaction boundary. Hospitals registered through the API use the Core clinical store. The existing allowlisted adapters continue to serve legacy hospital data. Newly registered patient memberships and subsequent corrections use Core even when the originating hospital has a legacy adapter. Hospital activation and profile changes are data operations.
 
-## Bounded contexts
+The implementation order was to preserve the v6 migrations and adapters, apply the reviewed hospital and identity workflows, extend clinical records and referrals, connect patient and governance views, and then test the deployment boundaries. The [verification report](../testing/master-workflow-verification.md) records which workflows ran locally and which depend on public testnet infrastructure.
 
-| Domain | Responsibility | Ownership |
-|---|---|---|
-| Identity | JWT validation, OIDC role claims, patient/doctor mapping | Core; Keycloak owns authentication |
-| Consent | Authenticated patient grants, limited types/purpose/expiry, revocation | Core DB for local-demo only |
-| Record index | Record locator, source hospital, version, randomized commitment | Core DB |
-| Clinical storage | FHIR payloads and their independent schema/migrations | Hospital DB per hospital |
-| Audit | Events and outcomes; DB trigger blocks UPDATE/DELETE | Core DB; external signed log export and retention not implemented |
-| Trust | Local proof validation, Cardano Merkle inclusion proof | Core and operator scripts |
-| Midnight | Patient secret witness and ZK consent proof | Experimental Compact contract, not wired |
+## Database relationships
 
-## Flow 1 – New medical record
+```mermaid
+erDiagram
+  HOSPITAL ||--o{ HOSPITAL_OPERATOR : assigns
+  HOSPITAL ||--o| HOSPITAL_APPLICATION : approves
+  HOSPITAL ||--o{ DOCTOR : employs
+  HOSPITAL ||--o{ DEPARTMENT : contains
+  DEPARTMENT o|--o{ DOCTOR : groups
+  HOSPITAL ||--o{ PATIENT_IDENTITY_MAP : enrolls
+  PATIENT ||--o{ PATIENT_IDENTITY_MAP : visits
+  PATIENT ||--o{ MEDICAL_RECORD_INDEX : owns
+  HOSPITAL ||--o{ MEDICAL_RECORD_INDEX : originates
+  DOCTOR o|--o{ MEDICAL_RECORD_INDEX : authors
+  MEDICAL_RECORD_INDEX o|--o{ MEDICAL_RECORD_INDEX : versions
+  MEDICAL_RECORD_INDEX ||--o{ RECORD_ANCHOR : anchors
+  DOCTOR ||--o{ ACCESS_REQUEST : requests
+  PATIENT ||--o{ ACCESS_REQUEST : decides
+  ACCESS_REQUEST ||--o| CONSENT : grants
+  HOSPITAL ||--o{ CONSENT : scopes
+  DOCTOR ||--o{ CONSENT : receives
+  PATIENT ||--o{ CONSENT : controls
+  HOSPITAL o|--o{ ACCOUNT_INVITATION : issues
+  MEDICAL_RECORD_INDEX o|--o{ AUDIT_EVENT : references
+  PATIENT ||--o{ REFERRAL : decides
+  DOCTOR ||--o{ REFERRAL : initiates
+  HOSPITAL ||--o{ REFERRAL : routes
+  PATIENT ||--o{ PATIENT_NOTIFICATION : receives
+  AUDIT_EVENT o|--o{ AUDIT_CASE : supports
+```
 
-1. Doctor authenticates with OIDC; Core requires `doctor` realm role, verified/active doctor, active institution and patient mapping at their hospital.
-2. Core creates FHIR id if absent and inserts hospital-local `Patient` subject. It validates a restricted resource-type envelope.
-3. Core sends short-lived signed **write** token and resource only to the authorized hospital API.
-4. Hospital API checks token signature, expiry, action, hospital code, local patient, FHIR type/id/version and replay ID; stores its JSON in its own database. A duplicate id with different contents returns 409.
-5. Core registers nonce-based cryptographic commitment and record locator. It does not centrally store the FHIR payload; result is marked `PENDING` Cardano anchor.
+| Table | Identity and constraints |
+| --- | --- |
+| `Hospital` | UUID, unique code and optional unique registration number, contact details, and active status. Legacy adapter URLs are deployment-managed. |
+| `HospitalOperator`, `Doctor`, `Department` | Keycloak subject binds the login to a membership. Each doctor membership has a UUID and independent status, license review, and specialty. The subject can appear once per hospital. A composite foreign key restricts department assignments to the same hospital. |
+| `Patient`, `PatientIdentityMap` | One global patient UUID and optional Keycloak subject. The hospital membership is unique by patient and hospital and carries an opaque local FHIR reference. E.164 phone numbers are indexed contact data and can be shared. |
+| `MedicalRecordIndex` | Version 1's UUID is the stable clinical record ID. Later versions have distinct UUIDs and link to version 1. The hospital, FHIR resource ID, and version are unique together. A composite foreign key binds attributed doctors to the record's hospital. Legacy fixtures can have unknown authors. |
+| `AccessRequest`, `Consent` | Requests bind doctor, patient, purpose, permitted resource types, and duration. An approval creates at most one consent, with hospital and doctor foreign keys and explicit expiry and revocation. |
+| `AccountInvitation` | Stores the SHA-256 digest of a random token, Keycloak subject, scope, expiry, and use or revocation time. Keycloak stores the credential. |
+| `AuditEvent`, `AdministrativeAuditEvent`, `OutboxEvent` | Audit history is append-only. Each record version and its Cardano job are committed in the same database transaction for Core writes. |
+| `HospitalApplication` | Holds administrator provisioning inputs for a submitted institution. An approved activation provisions the account. Suspension stops access through the existing membership gates. |
+| `Referral` | Links the global Patient UUID, sending doctor membership, and destination. A patient shares the coordination entry before a destination clinician with local enrollment can accept or close it. |
+| `PatientNotification`, `AuditCase` | Patient-owned notifications carry event kinds. Reports link a patient-owned access event to a redacted auditor case. |
+| `ResearchRequest`, `ResearchGrant` | Reviewed proposals issue an expiring aggregate snapshot. Approval counts distinct patients per category and suppresses small groups before saving the snapshot. |
+| `NetworkPolicy` | Stores the approval deadline for new record-access requests. Existing deadlines are fixed at creation. |
 
-**Distributed failure limitation:** If Core DB commit fails after hospital save, a retry with same external FHIR id can reconcile, but a durable reconciler and outbox publisher are not yet implemented. Operators must audit orphan records.
+## Identity and account provisioning
 
-## Flow 2 – Cross-hospital read
+Network Admin registers a hospital with an administrator's email. The API stages a disabled Keycloak account using a confidential service client, assigns the realm role, and persists the hospital and its operator assignment. Hospital Admin can register doctors under an active assignment. Verification and activation grant the doctor clinical access. The legacy flows can still attach previously provisioned subjects.
 
-1. Doctor posts `/api/v1/access-requests` with patient UUID, purpose, requested resource types and bounded expiry.
-2. Only the authenticated patient can approve/reject pending requests. In `local-demo` mode, approval creates an off-chain scoped Consent. This is **not a Midnight proof**.
-3. Core checks doctor authorization, request status, consent version/current state, scope and expiry before each source request.
-4. Hospital API returns only matching FHIR record when presented with valid **read** token.
-5. Core checks source resource type, id, hospital-local patient subject and randomized commitment; mismatches fail closed. It checks current consent again before returning a record.
-6. Revocation blocks new record retrievals but cannot claw back already-downloaded copies.
+An authorized operator shares the one-time link with the verified recipient over a private channel. The browser reads the token from the URL fragment and posts it with the new password. The API serializes link replacement and redemption by Keycloak subject, checks expiry and current assignment, and commits consumption after Keycloak accepts the password. A staged account can be retried in the same scope if an earlier PostgreSQL transaction rolled back. Use Keycloak's recovery procedure once setup has completed.
 
-## Trust boundary and tenancy
+Patient registration searches using submitted demographics. An exact normalized name, birth date, and phone match supports enrollment under the existing UUID after staff verify identity. A shared phone or an exact name and date with a different phone triggers review. The registration API rechecks candidates under PostgreSQL locks and binds a distinct-patient override to the current result. Ambiguous or crowded matches require manual registry review. Legacy profiles without demographics need a separate identity reconciliation process. Staff can issue a portal invitation to the verified email captured during registration.
 
-- Core API must not open a direct SQL connection to Hospital A/B/C databases.
-- Hospitals must not share DB credentials; Postgres `CONNECT` is revoked from `PUBLIC`.
-- Hospital replicas now use atomic uniqueness in their own PostgreSQL `UsedServiceToken` table to reject replays across instances. Expired entries are periodically pruned. Production also requires service mTLS, availability tests and abuse metrics; DB failover behavior remains unverified.
-- Avoid patient name, NIC/PHN, raw hashes, medical data, nonces, request scope, or consent identities on any public blockchain.
-- Core can be horizontally scaled with a shared database, but distributed locks, audit infrastructure, encrypted identity-mapping and transaction queue requirements must be implemented before scaling.
+## Record access and updates
 
-## Scalability trajectory
+A verified doctor at an active hospital can create and revise authored records for a locally enrolled patient. A doctor who works at multiple hospitals selects the treating membership using `X-Hospital-Id`. The server binds the FHIR patient reference and validates the shape and size of Observation, DiagnosticReport, MedicationRequest, AllergyIntolerance, Condition, Encounter and DocumentReference. Document uploads are limited to inline PDF and PNG data of up to 128 KiB, checked for length and file signatures. A production attachment pipeline requires malware scanning and a full clinical deployment requires profile and terminology validation. [HL7 FHIR R4 references](https://hl7.org/fhir/R4/references.html)
 
-**Increment 1 (hackathon):** NestJS modular monolith + three HTTP hospital simulators + 4 DBs; versioned migrations and deterministic synthetic fixtures.
+Updates use an expected version and create immutable revisions. Retrying the same explicit FHIR resource ID or the same version update with identical content returns the original write result. An owning patient can read their record revisions. A doctor can read authored local records. The exchange routes require an active scoped consent and recheck the requester's assignment and consent before returning records. Each read verifies the saved commitment and expected patient reference. A revoked grant blocks subsequent exchanges.
 
-**Increment 2:** Transactional outbox consumers, Redis request replay cache, asynchronous anchoring worker, S3-compatible encrypted document store, migration rollouts, persistent audit sinks, structured telemetry, retries with idempotency and dead-letter queues.
+Core writes persist FHIR, attribution, audit, and the outbox atomically. For legacy writes the adapter commits separately. The same FHIR ID can reconcile a retry after the remote write succeeded and the Core transaction failed.
 
-**Increment 3:** Standard HAPI FHIR profile validation and national facility/provider registry mapping, federated trust governance, HA Postgres / PITR, TLS/mTLS and Kubernetes only after load testing and service ownership are proven.
+## Tenancy and deployment controls
 
-This design makes **no throughput, compliance or production readiness promise**. Do not extrapolate from the small local protocol tests.
+Hospital scope derives from database membership and the authenticated Keycloak subject. Clinical write and local read queries include the hospital and doctor. PostgreSQL enforces referential integrity, audit append-only triggers, uniqueness and lookup indexes. The shared Core database uses application-level tenant isolation. Existing adapter databases retain separate SQL owners and service secrets.
+
+The Next.js workspaces cover Network Admin, Hospital Admin, Doctor, Patient, Security Auditor, and Researcher. The auditor sees de-identified and administrative events. The researcher workspace is limited to approved synthetic aggregate grants. TLS, secret rotation, backups, monitoring, independent access-control review, and clinical validation are prerequisites for deployments handling real records.
+
+## Blockchain deployment status
+
+| Capability | Current behavior | Live verification needed |
+| --- | --- | --- |
+| Cardano | Each revision has a randomized SHA-256 commitment. The worker batches commitments into Merkle roots. Operator tools accept an explicit submission flag, reuse the same signed transaction across retries and support Mesh/Blockfrost or a Cardano node as the transport. | Sign and submit from a funded operator wallet, wait for confirmation, register the anchor, and verify against Preprod. [Cardano Preprod](https://developers.cardano.org/docs/get-started/testnets-and-devnets/) |
+| Midnight | The existing Compact prototype derives opaque grant keys from a private witness. The application runs scoped consent in synthetic local-demo mode, and production exchange fails closed. | Compile and deploy the contract, bind the patient-held witness and scope to the authenticated patient, and verify grant and revocation against finalized state before enabling exchange. [Midnight toolchain](https://docs.midnight.network/getting-started/installation) |
+
+Public Cardano metadata contains batch-level data. Record contents, patient identifiers, contacts, and record nonces stay off-chain. The Midnight prototype places opaque keys and grant state on the ledger. Witnesses stay on a trusted patient device in the proposed deployment.

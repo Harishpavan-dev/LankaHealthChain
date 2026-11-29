@@ -16,6 +16,8 @@ for (const [name,value] of [['NEXT_PUBLIC_OIDC_URL',oidcUrl],['NEXT_PUBLIC_API_U
   throw new Error(`HTTPS is required for ${name} on a public network`);
 }
 export const auth = new Keycloak({url:oidcUrl,realm,clientId});
+let selectedDoctorHospital: string | undefined;
+export function selectDoctorHospital(hospitalId?: string) { selectedDoctorHospital = hospitalId; }
 export class ApiError extends Error {
  constructor(message: string, readonly status: number) { super(message); }
 }
@@ -63,21 +65,33 @@ export function authenticate(): Promise<void> {
  return initPromise;
 }
 export async function api<T>(path:string, init:RequestInit={}): Promise<T> {
- const pathname=path.split('?',1)[0];
- if(!pathname.startsWith('/') || pathname.startsWith('//') || pathname.includes('..') || pathname.includes('\\')) throw new Error('Invalid API path');
+ const hospitalId = selectedDoctorHospital;
  if(!auth.authenticated) throw new Error('Login required');
  await auth.updateToken(30);
  const token=auth.token;
  if(!token) throw new Error('Session expired, please sign in again');
+ return request<T>(path, init, token, hospitalId);
+}
+
+export function openApi<T>(path: '/account-setup', init: RequestInit) {
+ return request<T>(path, init);
+}
+
+async function request<T>(path:string, init:RequestInit, token?: string, hospitalId?: string): Promise<T> {
+ const pathname=path.split('?',1)[0];
+ if(!pathname.startsWith('/') || pathname.startsWith('//') || pathname.includes('..') || pathname.includes('\\')) throw new Error('Invalid API path');
  const headers=new Headers(init.headers);
  if(init.body && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
- headers.set('Authorization',`Bearer ${token}`);
+ if(token) {
+  headers.set('Authorization',`Bearer ${token}`);
+  if(hospitalId) headers.set('X-Hospital-Id',hospitalId);
+ }
  const timeout=AbortSignal.timeout(45000);
  const signal=init.signal?AbortSignal.any([init.signal,timeout]):timeout;
  const response=await fetch(`${apiUrl}${path}`,{
   ...init,cache:'no-store',credentials:'omit',redirect:'error',headers,signal,
  });
- if(response.status===401 && auth.token===token){
+ if(response.status===401 && token && auth.token===token){
   auth.clearToken();
   throw new Error('Session rejected, please sign in again');
  }

@@ -70,6 +70,17 @@ jobs:
         run: |
           set -a; . ./.env; set +a
           node scripts/qa/live-governance.mjs
+      - name: Verify hospital onboarding, Keycloak invitations, identity reuse and exchange
+        env:
+          LHC_ACCEPT_SYNTHETIC_WRITE: 'YES'
+        run: node --env-file=.env --test tests/integration/hospital-workflows.test.mjs
+      - name: Verify six responsive role workspaces and the hospital invitation journey
+        env:
+          LHC_ACCEPT_SYNTHETIC_WRITE: 'YES'
+        run: |
+          LHC_BROWSER_PATH="$(command -v google-chrome || command -v chromium)"
+          export LHC_BROWSER_PATH
+          node --env-file=.env --test tests/browser/workspaces.test.mjs
       - name: Show container status without secrets on failure
         if: failure()
         run: |

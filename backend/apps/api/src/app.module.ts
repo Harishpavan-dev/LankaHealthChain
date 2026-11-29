@@ -18,9 +18,22 @@ import {SecurityAuditController} from './modules/security-audit.controller';
 import {SecurityAuditService} from './modules/security-audit.service';
 import {ResearchController} from './modules/research.controller';
 import {ResearchService} from './modules/research.service';
+import { HospitalRegistryController } from './modules/onboarding.controller';
+import { AccountSetupController } from './modules/account-setup.controller';
+import { OnboardingService } from './modules/onboarding.service';
+import { KeycloakAdminService } from './security/keycloak-admin.service';
+import { PatientsController } from './modules/patients.controller';
+import { PatientsService } from './modules/patients.service';
+import { RecordSourceService } from './modules/record-source.service';
+import { HospitalOperationsController } from './modules/hospital-operations.controller';
+import { ReferralsController } from './modules/referrals.controller';
+import { ReferralsService } from './modules/referrals.service';
+import { PatientExperienceController } from './modules/patient-experience.controller';
+import { InvestigationsController } from './modules/investigations.controller';
+import { ResearchRequestsController } from './modules/research-requests.controller';
 @Module({
  imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]), DbModule],
- controllers: [HealthController, DirectoryController, AccessController, RecordsController, CreateRecordController,AdminController,VerificationController,HospitalAdminController,SecurityAuditController,ResearchController],
- providers: [AccessService, RecordsService, CreateRecordService,HospitalAdminService,SecurityAuditService,ResearchService],
+ controllers: [HealthController, DirectoryController, AccessController, RecordsController, CreateRecordController,AdminController,VerificationController,HospitalAdminController,SecurityAuditController,ResearchController, HospitalRegistryController, AccountSetupController, PatientsController, HospitalOperationsController, ReferralsController, PatientExperienceController, InvestigationsController, ResearchRequestsController],
+ providers: [AccessService, RecordsService, CreateRecordService,HospitalAdminService,SecurityAuditService,ResearchService, OnboardingService, KeycloakAdminService, PatientsService, RecordSourceService, ReferralsService],
 })
 export class AppModule {}

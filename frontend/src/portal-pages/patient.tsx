@@ -4,17 +4,22 @@ import { useEffect, useState } from 'react';
 import { Gate, Metric, Shell } from '@/components/portal';
 import { api } from '@/lib/auth';
 import { resourceLabel, statusLabel } from '@/lib/display-labels';
+import { PatientServices } from '@/components/patient-services';
+import { Referrals } from '@/components/referrals';
+import type { ResultPage } from '@/components/workflow-state';
+import { downloadJson } from '@/lib/download';
 
 type AccessRequest = {
   id: string;
   purpose: string;
   requestedTypes: string[];
   decisionDeadlineAt: string;
+  requestedDurationMinutes: number;
   doctor: { displayName: string; hospital: { name: string } };
 };
 type Consent = { id: string; status: string; expiresAt: string; allowedTypes: string[] };
-type Timeline = { id: string; resourceType: string; recordVersion: number; anchorStatus: string; hospital: { name: string } };
-type AuditEvent = { id: string; action: string; outcome: string; createdAt: string };
+type Timeline = { id: string; resourceType: string; recordVersion: number; anchorStatus: string; createdAt: string; hospital: { name: string } };
+type AuditEvent = { id: string; action: string; outcome: string; createdAt: string; hospital?: { name: string } | null; purpose?: string };
 type Verification = { cardanoStatus: string; onchainVerified: boolean; reason?: string };
 
 export function App() {
@@ -26,8 +31,12 @@ function Dashboard() {
   const [consents, setConsents] = useState<Consent[]>([]);
   const [timeline, setTimeline] = useState<Timeline[]>([]);
   const [audit, setAudit] = useState<AuditEvent[]>([]);
+  const [cursors, setCursors] = useState<Record<'consents' | 'timeline' | 'audit', string | null>>({
+    consents: null, timeline: null, audit: null,
+  });
   const [recordType, setRecordType] = useState('');
   const [verifications, setVerifications] = useState<Record<string, Verification>>({});
+  const [openedRecord, setOpenedRecord] = useState<{ id: string; resource: object } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -40,22 +49,35 @@ function Dashboard() {
     try {
       const [pending, permissions, records, events] = await Promise.all([
         api<AccessRequest[]>('/patients/me/access-requests', { signal }),
-        api<Consent[]>('/patients/me/consents', { signal }),
-        api<Timeline[]>('/patients/me/timeline', { signal }),
-        api<AuditEvent[]>('/audit/me', { signal }),
+        api<ResultPage<Consent>>('/patients/me/consents/page?limit=25', { signal }),
+        api<ResultPage<Timeline>>('/patients/me/timeline/page?limit=25', { signal }),
+        api<ResultPage<AuditEvent>>('/audit/me/page?limit=25', { signal }),
       ]);
       if (signal?.aborted) return;
       setRequests(pending);
-      setConsents(permissions);
-      setTimeline(records);
-      setAudit(events);
-      setRecordType(previous => records.some(record => record.resourceType === previous) ? previous : '');
+      setConsents(permissions.items);
+      setTimeline(records.items);
+      setAudit(events.items);
+      setCursors({ consents: permissions.nextCursor, timeline: records.nextCursor, audit: events.nextCursor });
+      setRecordType(previous => records.items.some(record => record.resourceType === previous) ? previous : '');
       setLoaded(true);
     } catch (error) {
       if (!signal?.aborted) setError(error instanceof Error ? error.message : String(error));
     } finally {
       if (!signal?.aborted) setRefreshing(false);
     }
+  }
+
+  async function more<T>(section: keyof typeof cursors, path: string, append: (items: T[]) => void) {
+    const cursor = cursors[section];
+    if (!cursor) return;
+    setBusy(true); setError('');
+    try {
+      const page = await api<ResultPage<T>>(path + '?limit=25&cursor=' + encodeURIComponent(cursor));
+      append(page.items);
+      setCursors(previous => ({ ...previous, [section]: page.nextCursor }));
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+    finally { setBusy(false); }
   }
 
   useEffect(() => {
@@ -107,6 +129,7 @@ function Dashboard() {
         <div className="record-title">{request.doctor.displayName} · {request.doctor.hospital.name}</div>
         <div className="record-meta">{statusLabel(request.purpose)} · {request.requestedTypes.map(resourceLabel).join(', ')}</div>
         <div className="record-meta">Approve by {new Date(request.decisionDeadlineAt).toLocaleString()}</div>
+        <div className="record-meta">Access duration {request.requestedDurationMinutes} minutes</div>
       </div>
       <div className="actions">
         <button className="btn" disabled={busy || refreshing} onClick={() => post(`/access-requests/${request.id}/approve`, 'Access request approved.')}>Approve</button>
@@ -115,10 +138,28 @@ function Dashboard() {
     </div>)}
   </section>;
 
+  async function openRecord(id: string) {
+    if (openedRecord?.id === id) { setOpenedRecord(null); return; }
+    setOpenedRecord(null);
+    setBusy(true);
+    setError('');
+    try {
+      const { resource } = await api<{ resource: object }>(`/patients/me/records/${id}`);
+      setOpenedRecord({ id, resource });
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+    finally { setBusy(false); }
+  }
+
+  function downloadRecord() {
+    if (!openedRecord) return;
+    downloadJson('record-' + openedRecord.id + '.json', openedRecord.resource, 'application/fhir+json');
+  }
+
   return <Shell title="Your medical history" subtitle="Review your records and manage who can access them." role="Patient"
     sections={loaded ? [
       ...(hasPendingRequests ? [requestLink, recordLink] : [recordLink, requestLink]),
       ['consents', 'Consents'], ['access-history', 'Access history'],
+      ['patient-profile', 'Profile'], ['patient-notifications', 'Notifications'], ['referrals', 'Referrals'],
     ] : []}>
     {error && <p className="notice error" role="alert">{error}</p>}
     {success && <p className="notice" role="status">{success}</p>}
@@ -151,10 +192,10 @@ function Dashboard() {
           <div>
             {visibleRecords.map(record => {
               const verification = verifications[record.id];
-              return <div className="record" key={record.id}>
+              return <div key={record.id}><div className="record">
                 <div>
                   <div className="record-title">{resourceLabel(record.resourceType)}</div>
-                  <div className="record-meta">{record.hospital.name} · Version {record.recordVersion}</div>
+                  <div className="record-meta">{record.hospital.name} · Version {record.recordVersion} · {new Date(record.createdAt).toLocaleString()}</div>
                 </div>
                 <div className="actions">
                   <span className="pill" aria-live="polite" data-tone={verification?.onchainVerified ? 'success' : undefined}>
@@ -163,10 +204,20 @@ function Dashboard() {
                       : `Anchor: ${statusLabel(record.anchorStatus)}`}
                   </span>
                   <button className="btn secondary" disabled={busy} onClick={() => verifyAnchor(record.id)}>Verify Cardano</button>
+                  <button className="btn secondary" disabled={busy} onClick={() => openRecord(record.id)}>
+                    {openedRecord?.id === record.id ? 'Hide record' : 'View record'}
+                  </button>
                 </div>
+              </div>
+              {openedRecord?.id === record.id && <div>
+                <pre className="json">{JSON.stringify(openedRecord.resource, null, 2)}</pre>
+                <button className="btn secondary" onClick={downloadRecord}>Download FHIR JSON</button>
+              </div>}
               </div>;
             })}
           </div>
+          {cursors.timeline && <button className="btn secondary" disabled={busy || refreshing}
+            onClick={() => more<Timeline>('timeline', '/patients/me/timeline/page', rows => setTimeline(prior => [...prior, ...rows]))}>Older records</button>}
         </section>
         <div className="patient-side">
           {!hasPendingRequests && requestsPanel}
@@ -188,6 +239,8 @@ function Dashboard() {
                 </div>
               </div>;
             })}
+            {cursors.consents && <button className="btn secondary" disabled={busy || refreshing}
+              onClick={() => more<Consent>('consents', '/patients/me/consents/page', rows => setConsents(prior => [...prior, ...rows]))}>Older consents</button>}
           </section>
         </div>
       </div>
@@ -197,11 +250,25 @@ function Dashboard() {
         {audit.map(event => <div className="record" key={event.id}>
           <div>
             <div className="record-title">{statusLabel(event.action)}</div>
-            <div className="record-meta">{new Date(event.createdAt).toLocaleString()}</div>
+            <div className="record-meta">{[new Date(event.createdAt).toLocaleString(), event.hospital?.name, event.purpose && statusLabel(event.purpose)].filter(Boolean).join(' · ')}</div>
           </div>
-          <span className="pill">{statusLabel(event.outcome)}</span>
+          <div className="actions"><span className="pill">{statusLabel(event.outcome)}</span>
+            {['RECORD_ACCESS', 'LOCAL_RECORD_READ', 'RECORD_ACCESSED'].includes(event.action) &&
+              <button className="btn secondary" disabled={busy} onClick={async () => {
+                if (!window.confirm('Report this access for review?')) return;
+                setBusy(true); setError(''); setSuccess('');
+                try {
+                  await api('/patients/me/access-reports', { method: 'POST', body: JSON.stringify({ eventId: event.id }) });
+                  setSuccess('Access report received.');
+                } catch (error) { setError(String(error)); } finally { setBusy(false); }
+              }}>Report access</button>}
+          </div>
         </div>)}
+        {cursors.audit && <button className="btn secondary" disabled={busy || refreshing}
+          onClick={() => more<AuditEvent>('audit', '/audit/me/page', rows => setAudit(prior => [...prior, ...rows]))}>Older access events</button>}
       </section>
     </>}
+    <PatientServices />
+    <Referrals />
   </Shell>;
 }
