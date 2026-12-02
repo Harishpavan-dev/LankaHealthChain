@@ -96,15 +96,38 @@ export function StoryChapters() {
         <SectionIntro title="Introducing LankaHealthChain">Arun and Pranav design an exchange that keeps medical records in authorized off-chain storage. A verified doctor requests a specific record, the patient decides, and the system can check the record’s integrity.</SectionIntro>
         <Dialogue lines={[['Arun', 'Existing hospital systems should keep control of their records.'], ['Pranav', 'We can help those systems communicate securely.']]} />
       </div>
-      <ol className="lh-foundation-flow" aria-label="How the proposed exchange connects institutions">
-        <li><UserRound aria-hidden="true" /><span>Arun reviews the request</span></li>
-        <li><LockKeyhole aria-hidden="true" /><span>Patient consent sets the scope</span></li>
-        <li><Link2 aria-hidden="true" /><span>LankaHealthChain brokers the exchange</span></li>
-        <li><ShieldCheck aria-hidden="true" /><span>The authorized doctor receives the record</span></li>
-      </ol>
+      <div>
+        <ol className="lh-foundation-flow" aria-label="How the proposed exchange connects institutions">
+          <li><UserRound aria-hidden="true" /><span>Arun reviews the request</span></li>
+          <li><LockKeyhole aria-hidden="true" /><span>Patient consent sets the scope</span></li>
+          <li><Link2 aria-hidden="true" /><span>LankaHealthChain retrieves the permitted record</span></li>
+          <li><ShieldCheck aria-hidden="true" /><span>The API checks the revision before sharing it</span></li>
+        </ol>
+        <div className="lh-story-technology">
+          <h3 className="lh-tech-label"><Binary aria-hidden="true" /> Cardano checks the record version</h3>
+          <p>When Northern Hospital registers Arun’s blood test with the exchange, the app creates a digital fingerprint for that version. A confirmed Cardano batch would give Venus Hospital an independent reference to check that the result it receives matches the registered version.</p>
+          <details className="lh-details">
+            <summary>How the Merkle proof works</summary>
+            <p>A private random value (nonce) is mixed into the SHA-256 fingerprint. A background worker combines fingerprints into one Merkle root. The planned Cardano Preprod transaction carries the batch root and batch metadata. The report, nonce and inclusion proof stay off-chain.</p>
+            <p>The inclusion proof ties Arun’s exact blood-test revision to that root. If a result changes, the fingerprint changes and the proof fails. The demo computes and verifies proofs locally. A confirmed Preprod anchor is pending.</p>
+          </details>
+          <a href="#cardano">Try the local Merkle proof</a>
+        </div>
+      </div>
     </section>
     <Scene image="venus-consultation" alt="Dr. Anjali explains a record request to Arun using a tablet" caption="Venus Hospital · Fictional setting">
-      <SectionIntro label="Consent in practice" title="A doctor asks. A patient decides.">Dr. Anjali explains which result would help during Arun’s consultation. She requests that one record and waits for Arun to decide.</SectionIntro>
+      <SectionIntro label="Consent in practice" title="A doctor asks. A patient decides.">Dr. Anjali requests Arun’s previous blood test for a follow-up consultation. Arun can deny the request or approve access for 60 minutes from the time he approves. Expiry or revocation blocks future reads under that grant.</SectionIntro>
+      <div className="lh-story-technology">
+        <h3 className="lh-tech-label violet"><LockKeyhole aria-hidden="true" /> Midnight would verify Arun’s consent</h3>
+        <p>In Arun and Pranav’s design, a zero-knowledge proof would let the exchange verify that the grant is active while Arun’s secret and the consultation details stay private. The API still checks who is asking, their hospital and clinical role, the purpose, the scope and the access window.</p>
+        <details className="lh-details">
+          <summary>How the private grant works</summary>
+          <p>The Compact prototype uses a secret intended to stay on Arun’s device and a commitment to the request scope to derive an opaque grant key. The contract records whether that key is active. Approval activates the grant, verification checks its state, and revocation switches it off. The 60-minute expiry is an API check.</p>
+          <p>In the story demo, approval and revocation run in the browser. The Compact prototype has compiled. Deployment and live proof verification are pending.</p>
+        </details>
+        <a href="#midnight">Try the local consent simulation</a>
+      </div>
+      <p className="lh-story-outcome">Even with Arun’s permission, a fingerprint mismatch stops the API from sharing the result. After Arun revokes permission, the grant can no longer authorize a read of that same revision.</p>
       <a className="lh-button" href="#journey">Try the patient journey <ArrowRight aria-hidden="true" /></a>
     </Scene>
   </div>;

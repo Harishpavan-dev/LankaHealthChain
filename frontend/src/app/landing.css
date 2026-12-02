@@ -187,6 +187,13 @@
 .lh-story-checks li { display: flex; align-items: center; gap: 5px; }
 .lh-story-action { display: grid; justify-items: start; gap: 6px; }
 .lh-story-action p { color: var(--lh-muted); font-size: .83rem; }
+.lh-story-technology { margin-top: 16px; padding: clamp(14px, 2vw, 22px); border: 1px solid var(--lh-line); border-radius: 9px; background: var(--lh-white); }
+.lh-story-technology .lh-tech-label { font-size: 1rem; }
+.lh-story-technology p, .lh-story-outcome { color: var(--lh-muted); line-height: 1.6; }
+.lh-story-technology .lh-details { margin-top: 12px; border-bottom: 1px solid var(--lh-line); }
+.lh-story-technology .lh-details p { margin: 0 4px 12px; }
+.lh-story-technology > a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; color: var(--lh-deep-teal); font-size: .92rem; font-weight: 700; text-decoration: underline; }
+.lh-story-outcome { margin-block: 14px; }
 .lh-foundation { padding: clamp(24px, 4.5vw, 59px); border: 1px solid #d1e3e5; border-radius: 13px; background: #ecf6f7; }
 .lh-foundation .brand { margin-bottom: 16px; }
 .lh-foundation .lh-section-intro { margin-bottom: 16px; }
