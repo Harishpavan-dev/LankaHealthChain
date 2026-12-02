@@ -5,9 +5,6 @@
 
 x-backend-image: &backend-image
   image: lhc-backend:ec2
-  build:
-    context: ../..
-    dockerfile: infrastructure/docker/Dockerfile.backend
   restart: unless-stopped
 
 services:
@@ -141,6 +138,9 @@ services:
 
   api:
     <<: *backend-image
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.backend
     command: ['node', 'backend/apps/api/dist/main.js']
     environment:
       HOST: 0.0.0.0

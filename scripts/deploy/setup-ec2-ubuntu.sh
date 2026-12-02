@@ -54,11 +54,11 @@ if [ -n "${SUDO_USER:-}" ] && id "$SUDO_USER" >/dev/null 2>&1; then
   echo "==> Added $SUDO_USER to docker group."
 fi
 
-# Add 4 GB swap if RAM < 7.5 GiB and no swap is currently enabled.
+# Add 2 GB swap if RAM < 7.5 GiB and no swap is currently enabled.
 TOTAL_MEM_KB="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
 if [ "$TOTAL_MEM_KB" -lt 7800000 ] && [ "$(swapon --show | wc -l)" -eq 0 ]; then
-  echo "==> Configuring 4 GB swap file for Next.js / TypeScript Docker builds..."
-  fallocate -l 4G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=4096
+  echo "==> Configuring 2 GB swap file for Next.js / TypeScript Docker builds..."
+  fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
   chmod 600 /swapfile
   mkswap /swapfile
   swapon /swapfile

@@ -60,8 +60,9 @@ if compose exec -T postgres psql -U bootstrap_admin -d postgres -tAc \
   ls -1t "$APP_DIR/backups"/pg-backup-*.sql.gz 2>/dev/null | tail -n +8 | xargs -r rm -f
 fi
 
-echo "==> Building updated Docker images..."
-compose build migrate api hospital-northern hospital-jaffna hospital-venus anchor-worker frontend
+echo "==> Building updated Docker images (sequentially to conserve EC2 disk & RAM)..."
+compose build api
+compose build frontend
 
 echo "==> Applying non-destructive Prisma migrations (preserving existing data)..."
 compose run --rm migrate
@@ -111,8 +112,9 @@ for attempt in $(seq 1 20); do
   sleep 2
 done
 
-echo "==> Pruning unused dangling Docker images..."
+echo "==> Pruning unused Docker images and old build cache..."
 docker image prune -f
+docker builder prune -f --filter "until=24h" >/dev/null 2>&1 || true
 
 echo "==> Deployment complete. Current container status:"
 compose ps
