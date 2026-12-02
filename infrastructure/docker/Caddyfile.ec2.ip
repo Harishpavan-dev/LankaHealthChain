@@ -1,0 +1,22 @@
+:80 {
+	redir https://{$EC2_DOMAIN}{uri} permanent
+}
+
+https://{$EC2_DOMAIN} {
+	tls internal
+	encode zstd gzip
+
+	@keycloak path /auth /auth/*
+	handle @keycloak {
+		reverse_proxy keycloak:8080
+	}
+
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		reverse_proxy frontend:3001
+	}
+}

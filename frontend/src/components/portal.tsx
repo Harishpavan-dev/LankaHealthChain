@@ -3,7 +3,8 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import Link from 'next/link';
 import { auth, authenticate, getInitialSession, getSession, subscribeToSession } from '@/lib/auth';
 import { workspaces, type WorkspaceName } from '@/lib/workspaces';
-import { Brand, WorkspaceMessage } from './workspace-frame';
+import { Icon } from './icon';
+import { AccessLayout, Brand } from './workspace-frame';
 
 function AuthButton({ className = 'btn', action, children }: { className?: string; action: () => Promise<void>; children: ReactNode }) {
   const [pending, setPending] = useState(false);
@@ -31,15 +32,18 @@ export function Shell({ title, subtitle, children, role, sections = [] }: {
   sections?: readonly SectionLink[];
 }) {
   const session = useSyncExternalStore(subscribeToSession, getSession, getInitialSession);
+  const availableWorkspaces = session.status === 'authenticated'
+    ? workspaces.filter(workspace => session.roles.includes(workspace.role))
+    : [];
   return <div className="app">
     <a className="skip-link" href="#overview">Skip to content</a>
     <aside className="sidebar">
       <Brand />
       <div className="sidebar-nav">
         <nav aria-label="Workspace navigation">
-          <Link className="nav-link directory-link" href="/"><span aria-hidden="true">←</span> All workspaces</Link>
-          {session.status === 'authenticated' && workspaces.filter(workspace => session.roles.includes(workspace.role)).map(workspace =>
-            <Link key={workspace.href} className={workspace.name === role ? 'nav-link active' : 'nav-link'} href={workspace.href} aria-current={workspace.name === role ? 'page' : undefined}>{workspace.name}</Link>,
+          <Link className="nav-link directory-link" href="/#role-workspaces"><Icon name="grid" /> All workspaces</Link>
+          {availableWorkspaces.map(workspace =>
+            <Link key={workspace.href} className={workspace.name === role ? 'nav-link active' : 'nav-link'} href={workspace.href} aria-current={workspace.name === role ? 'page' : undefined}><Icon name={workspace.icon} /> {workspace.name}</Link>,
           )}
         </nav>
         {sections.length > 0 && <nav className="section-nav" aria-label="On this page">
@@ -49,15 +53,18 @@ export function Shell({ title, subtitle, children, role, sections = [] }: {
       </div>
     </aside>
     <main className="main" id="overview" tabIndex={-1}>
-      <header className="top">
-        <h1>{title}</h1>
+      <div className="workspace-toolbar">
+        <p className="workspace-location">{role} workspace</p>
         <div className="actions logout">
           <AuthButton className="btn secondary" action={() => auth.accountManagement()}>Account settings</AuthButton>
           <AuthButton className="btn secondary" action={() => auth.logout({ redirectUri: window.location.origin })}>Sign out</AuthButton>
         </div>
+      </div>
+      <header className="top">
+        <h1>{title}</h1>
         <p className="subtitle">{subtitle}</p>
       </header>
-      <p className="environment-notice" role="note">This environment uses synthetic records and demo consent.</p>
+      <p className="environment-notice" role="note"><Icon name="lock" /> This environment uses synthetic records and demo consent.</p>
       {children}
     </main>
   </div>;
@@ -70,7 +77,7 @@ export function Gate({ role, children }: { role: WorkspaceName; children: ReactN
 
   if (session.status === 'authenticated' && workspace && session.roles.includes(workspace.role)) return <>{children}</>;
 
-  return <WorkspaceMessage title={`${role} workspace`}>
+  return <AccessLayout title={`${role} workspace`} contextTitle={role} description={workspace?.description} icon={workspace?.icon}>
     {session.status === 'loading' && <p className="muted" role="status">Checking sign-in…</p>}
     {session.status === 'unavailable' && <>
       <p className="notice error" role="alert">Keycloak sign-in is unavailable. Try again in a moment.</p>
@@ -84,7 +91,7 @@ export function Gate({ role, children }: { role: WorkspaceName; children: ReactN
       <p className="muted">{session.status === 'expired' ? 'Your session ended. Sign in again to continue.' : 'Sign in to open this workspace.'}</p>
       <AuthButton action={() => auth.login()}>Sign in with Keycloak</AuthButton>
     </>}
-  </WorkspaceMessage>;
+  </AccessLayout>;
 }
 
 export function Metric({ label, value, href }: { label: string; value: string | number; href?: string }) {

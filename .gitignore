@@ -5,6 +5,8 @@ build/
 .env
 .env.*
 !.env.example
+!.env.ec2.example
+backups/
 coverage/
 *.log
 **/generated/

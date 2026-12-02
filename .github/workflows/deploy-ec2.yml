@@ -1,0 +1,76 @@
+name: Deploy to EC2 Ubuntu
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ec2-ubuntu-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.3'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.0
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/qa/config-audit.mjs
+      - run: pnpm test
+      - run: pnpm test:protocol
+      - run: pnpm check:syntax
+      - run: pnpm docs:check
+      - name: Verify build and typecheck
+        env:
+          NEXT_PUBLIC_OIDC_URL: http://localhost:8080
+          NEXT_PUBLIC_OIDC_REALM: lankahealthchain
+          NEXT_PUBLIC_OIDC_CLIENT_ID: lhc-web
+          NEXT_PUBLIC_API_URL: http://localhost:3000/api/v1
+          NEXT_PUBLIC_DEMO_PATIENT_ID: b1111111-1111-4111-8111-111111111111
+        run: |
+          pnpm build
+          pnpm typecheck
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER }}
+      EC2_PORT: ${{ secrets.EC2_PORT || '22' }}
+      EC2_APP_DIR: ${{ secrets.EC2_APP_DIR || '/opt/lankahealthchain' }}
+    steps:
+      - name: Validate deployment secrets
+        run: |
+          test -n "$EC2_HOST" || { echo "Missing EC2_HOST secret"; exit 1; }
+          test -n "$EC2_USER" || { echo "Missing EC2_USER secret"; exit 1; }
+          test -n "${{ secrets.EC2_SSH_KEY }}" || { echo "Missing EC2_SSH_KEY secret"; exit 1; }
+
+      - name: Prepare SSH key
+        run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/ec2_key"
+          printf '%s\n' "${{ secrets.EC2_SSH_KEY }}" > "$RUNNER_TEMP/ec2_key"
+
+      - name: Deploy new Docker build on EC2 without wiping databases
+        run: |
+          ssh -i "$RUNNER_TEMP/ec2_key" \
+            -p "$EC2_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=accept-new \
+            "${EC2_USER}@${EC2_HOST}" \
+            "DEPLOY_BRANCH='${GITHUB_REF_NAME}' EC2_APP_DIR='${EC2_APP_DIR}' bash '${EC2_APP_DIR}/scripts/deploy/ec2-deploy.sh'"
+
+      - name: Remove temporary SSH key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ec2_key"

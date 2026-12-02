@@ -1,0 +1,271 @@
+# EC2 Ubuntu Compose stack with persistent named volumes and Caddy HTTPS reverse proxy.
+# Usage:
+#   docker compose --env-file .env.ec2 -f infrastructure/docker/compose.ec2.yml up -d --build
+# IMPORTANT: Never run `down -v` on EC2; named volumes hold PostgreSQL, Keycloak, and TLS state.
+
+x-backend-image: &backend-image
+  image: lhc-backend:ec2
+  build:
+    context: ../..
+    dockerfile: infrastructure/docker/Dockerfile.backend
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bootstrap_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.ec2}
+      LHC_CORE_DB_PASSWORD: ${LHC_CORE_DB_PASSWORD:?Set unique core database password}
+      LHC_NORTHERN_DB_PASSWORD: ${LHC_NORTHERN_DB_PASSWORD:?Set unique northern database password}
+      LHC_JAFFNA_DB_PASSWORD: ${LHC_JAFFNA_DB_PASSWORD:?Set unique jaffna database password}
+      LHC_VENUS_DB_PASSWORD: ${LHC_VENUS_DB_PASSWORD:?Set unique venus database password}
+      POSTGRES_DB: postgres
+    ports:
+      - '127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'bootstrap_admin', '-d', 'postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.2
+    restart: unless-stopped
+    command: ['start', '--import-realm']
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env.ec2}
+      KC_HTTP_ENABLED: 'true'
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_PROXY_HEADERS: xforwarded
+      KC_HOSTNAME: ${NEXT_PUBLIC_OIDC_URL:?Set public OIDC URL}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+      - ../../private/keycloak-import:/opt/keycloak/data/import:ro
+
+  migrate:
+    <<: *backend-image
+    restart: 'no'
+    command:
+      - sh
+      - -ec
+      - |
+        pnpm --filter @lhc/database db:migrate
+        sh scripts/migrate-hospitals.sh
+    environment:
+      DATABASE_URL: postgresql://lhc_core:${LHC_CORE_DB_PASSWORD:?Set core DB password}@postgres:5432/lankahealthchain_core
+      HOSPITAL_NORTHERN_DATABASE_URL: postgresql://lhc_northern:${LHC_NORTHERN_DB_PASSWORD:?Set north DB password}@postgres:5432/hospital_northern
+      HOSPITAL_JAFFNA_DATABASE_URL: postgresql://lhc_jaffna:${LHC_JAFFNA_DB_PASSWORD:?Set jaffna DB password}@postgres:5432/hospital_jaffna
+      HOSPITAL_VENUS_DATABASE_URL: postgresql://lhc_venus:${LHC_VENUS_DB_PASSWORD:?Set venus DB password}@postgres:5432/hospital_venus
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  hospital-northern:
+    <<: *backend-image
+    command: ['node', 'backend/apps/hospital-simulator/dist/main.js']
+    environment:
+      HOST: 0.0.0.0
+      PORT: ${HOSPITAL_NORTHERN_PORT:-4101}
+      HOSPITAL_CODE: northern
+      HOSPITAL_DATABASE_URL: postgresql://lhc_northern:${LHC_NORTHERN_DB_PASSWORD:?Set north DB password}@postgres:5432/hospital_northern
+      HOSPITAL_TOKEN_SECRET: ${HOSPITAL_NORTHERN_TOKEN_SECRET:?Secret required}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:' + (process.env.PORT || 4101) + '/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  hospital-jaffna:
+    <<: *backend-image
+    command: ['node', 'backend/apps/hospital-simulator/dist/main.js']
+    environment:
+      HOST: 0.0.0.0
+      PORT: ${HOSPITAL_JAFFNA_PORT:-4102}
+      HOSPITAL_CODE: jaffna
+      HOSPITAL_DATABASE_URL: postgresql://lhc_jaffna:${LHC_JAFFNA_DB_PASSWORD:?Set jaffna DB password}@postgres:5432/hospital_jaffna
+      HOSPITAL_TOKEN_SECRET: ${HOSPITAL_JAFFNA_TOKEN_SECRET:?Secret required}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:' + (process.env.PORT || 4102) + '/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  hospital-venus:
+    <<: *backend-image
+    command: ['node', 'backend/apps/hospital-simulator/dist/main.js']
+    environment:
+      HOST: 0.0.0.0
+      PORT: ${HOSPITAL_VENUS_PORT:-4103}
+      HOSPITAL_CODE: venus
+      HOSPITAL_DATABASE_URL: postgresql://lhc_venus:${LHC_VENUS_DB_PASSWORD:?Set venus DB password}@postgres:5432/hospital_venus
+      HOSPITAL_TOKEN_SECRET: ${HOSPITAL_VENUS_TOKEN_SECRET:?Secret required}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:' + (process.env.PORT || 4103) + '/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    <<: *backend-image
+    command: ['node', 'backend/apps/api/dist/main.js']
+    environment:
+      HOST: 0.0.0.0
+      PORT: ${PORT:-3000}
+      NODE_ENV: ${NODE_ENV:-staging}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS allowlist}
+      DATABASE_URL: postgresql://lhc_core:${LHC_CORE_DB_PASSWORD:?Set core DB password}@postgres:5432/lankahealthchain_core
+      HOSPITAL_NORTHERN_URL: http://hospital-northern:${HOSPITAL_NORTHERN_PORT:-4101}
+      HOSPITAL_JAFFNA_URL: http://hospital-jaffna:${HOSPITAL_JAFFNA_PORT:-4102}
+      HOSPITAL_VENUS_URL: http://hospital-venus:${HOSPITAL_VENUS_PORT:-4103}
+      OIDC_JWKS_URL: http://keycloak:8080/auth/realms/${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}/protocol/openid-connect/certs
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC issuer}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-lhc-api}
+      KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/auth/realms/${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}
+      KEYCLOAK_PROVISIONER_CLIENT_ID: ${KEYCLOAK_PROVISIONER_CLIENT_ID:-lhc-provisioner}
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?Set provisioner secret}
+      WEB_BASE_URL: ${WEB_BASE_URL:?Set frontend origin}
+      DEFAULT_PHONE_COUNTRY_CODE: ${DEFAULT_PHONE_COUNTRY_CODE:-94}
+      ACCOUNT_INVITATION_TTL_MINUTES: ${ACCOUNT_INVITATION_TTL_MINUTES:-1440}
+      CONSENT_MODE: ${CONSENT_MODE:-local-demo}
+      RESEARCH_MODE: ${RESEARCH_MODE:-synthetic-demo}
+      BLOCKFROST_PREPROD_PROJECT_ID: ${BLOCKFROST_PREPROD_PROJECT_ID:-}
+      CARDANO_METADATA_API_BASE_URL: ${CARDANO_METADATA_API_BASE_URL:-https://cardano-preprod.blockfrost.io/api/v0}
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-15000}
+      HOSPITAL_NORTHERN_TOKEN_SECRET: ${HOSPITAL_NORTHERN_TOKEN_SECRET:?Secret required}
+      HOSPITAL_JAFFNA_TOKEN_SECRET: ${HOSPITAL_JAFFNA_TOKEN_SECRET:?Secret required}
+      HOSPITAL_VENUS_TOKEN_SECRET: ${HOSPITAL_VENUS_TOKEN_SECRET:?Secret required}
+    ports:
+      - '127.0.0.1:${PORT:-3000}:${PORT:-3000}'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/v1/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_started
+      hospital-northern:
+        condition: service_healthy
+      hospital-jaffna:
+        condition: service_healthy
+      hospital-venus:
+        condition: service_healthy
+
+  anchor-worker:
+    <<: *backend-image
+    stop_grace_period: 130s
+    command: ['node', 'backend/apps/worker/dist/anchor-worker.js']
+    environment:
+      DATABASE_URL: postgresql://lhc_core:${LHC_CORE_DB_PASSWORD:?Set core DB password}@postgres:5432/lankahealthchain_core
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-15000}
+      CARDANO_BATCH_DIR: /workspace/private/cardano-batches
+    volumes:
+      - cardano_batches:/workspace/private/cardano-batches
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    image: lhc-frontend:ec2
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_OIDC_URL: ${NEXT_PUBLIC_OIDC_URL:?Set public OIDC URL}
+        NEXT_PUBLIC_OIDC_REALM: ${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}
+        NEXT_PUBLIC_OIDC_CLIENT_ID: ${NEXT_PUBLIC_OIDC_CLIENT_ID:-lhc-web}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Set browser API URL}
+        NEXT_PUBLIC_DEMO_PATIENT_ID: ${NEXT_PUBLIC_DEMO_PATIENT_ID:-}
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${NEXT_PORT:-3001}:3001'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      api:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      EC2_DOMAIN: ${EC2_DOMAIN:?Set domain or public IP in .env.ec2}
+      EC2_SITE_ADDRESS: ${EC2_SITE_ADDRESS:?Set domain or public IP URL in .env.ec2}
+      ACME_EMAIL: ${ACME_EMAIL:?Set email for TLS certificates in .env.ec2}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ${CADDY_FILE:-./Caddyfile.ec2}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+
+volumes:
+  pgdata:
+    name: lhc_pgdata
+  keycloak_data:
+    name: lhc_keycloak_data
+  cardano_batches:
+    name: lhc_cardano_batches
+  caddy_data:
+    name: lhc_caddy_data
+  caddy_config:
+    name: lhc_caddy_config
