@@ -8,6 +8,15 @@ import { CreateAccessRequestDto } from './access.dto';
 import { normalizeIdempotencyKey, accessRequestFingerprint } from '@lhc/shared/idempotency';
 import { isDoctorOperational } from '@lhc/shared/doctor-policy';
 
+type TimelineReference = {
+  id: string;
+  resourceType: string;
+  recordVersion: number;
+  anchorStatus: string;
+  createdAt: Date;
+  hospital: { name: string };
+};
+
 @Injectable()
 export class AccessService {
  constructor(private readonly data: CoreDbService) {}
@@ -206,23 +215,35 @@ export class AccessService {
  /** Keyset pagination, bound to the authenticated patient. Other patients'
   * cursor IDs are rejected instead of being used as an oracle.
   */
- async timelinePage(principal:Principal,rawLimit?:string,rawCursor?:string){
+ async timelinePage(principal:Principal,rawLimit?:string,rawCursor?:string,view='all'){
    requireRole(principal,'patient');
    const patient=await this.patient(principal.sub);
    let limit:number,cursor:string|undefined;
    try{limit=parsePageLimit(rawLimit);cursor=parsePageCursor(rawCursor);}
    catch{throw new BadRequestException('Invalid page limit or cursor');}
-   if(cursor){
-     const own=await this.data.db.medicalRecordIndex.findFirst({where:{id:cursor,patientId:patient.id},select:{id:true}});
-     if(!own)throw new BadRequestException('Invalid cursor for patient timeline');
-   }
-   const items=await this.data.db.medicalRecordIndex.findMany({
-     where:{patientId:patient.id},
-     select:{id:true,resourceType:true,recordVersion:true,anchorStatus:true,createdAt:true,
-       hospital:{select:{name:true}}},
-     orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1,
-     ...(cursor?{skip:1,cursor:{id:cursor}}:{}),
-   });
+   if(view !== 'all' && view !== 'latest') throw new BadRequestException('Invalid patient timeline view');
+   const anchor = cursor ? await this.data.db.medicalRecordIndex.findFirst({
+     where: { id: cursor, patientId: patient.id }, select: { id: true, createdAt: true },
+   }) : null;
+   if(cursor && !anchor) throw new BadRequestException('Invalid cursor for patient timeline');
+
+   // An exact revision remains a valid cursor after a newer revision supersedes it.
+   const items = await this.data.db.$queryRaw<TimelineReference[]>`
+     SELECT r.id, r."resourceType", r."recordVersion", r."anchorStatus", r."createdAt",
+            json_build_object('name', h.name) AS hospital
+     FROM "MedicalRecordIndex" r
+     JOIN "Hospital" h ON h.id = r."hospitalId"
+     WHERE r."patientId" = ${patient.id}::uuid
+       AND (${!anchor} OR (r."createdAt", r.id) < (${anchor?.createdAt ?? null}::timestamptz, ${anchor?.id ?? null}::uuid))
+       AND (${view === 'all'} OR NOT EXISTS (
+         SELECT 1 FROM "MedicalRecordIndex" newer
+         WHERE newer."patientId" = r."patientId"
+           AND newer."hospitalId" = r."hospitalId"
+           AND newer."remoteRecordId" = r."remoteRecordId"
+           AND newer."recordVersion" > r."recordVersion"
+       ))
+     ORDER BY r."createdAt" DESC, r.id DESC
+     LIMIT ${limit + 1}`;
    return pageResult(items,limit);
  }
  async auditPage(principal:Principal,rawLimit?:string,rawCursor?:string){

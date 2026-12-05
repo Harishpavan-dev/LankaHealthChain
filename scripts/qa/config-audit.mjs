@@ -34,7 +34,7 @@ assert(!!frontendBlock, 'Single Next.js frontend Docker service is required');
 if(frontendBlock){
  for(const field of ['NEXT_PUBLIC_OIDC_URL','NEXT_PUBLIC_OIDC_REALM','NEXT_PUBLIC_OIDC_CLIENT_ID','NEXT_PUBLIC_API_URL'])
   assert(frontendBlock.includes(`${field}: \${${field}:?`),`Frontend has a nonconfigurable ${field}`);
- assert(!/DATABASE_URL|DB_PASSWORD|TOKEN_SECRET/.test(frontendBlock),'Browser frontend must not receive server secrets');
+ assert(!/DATABASE_URL|DB_PASSWORD|TOKEN_SECRET|KOIOS_PREPROD_API_TOKEN|BLOCKFROST_PREPROD_PROJECT_ID/.test(frontendBlock),'Browser frontend must not receive server secrets');
 }
 assert(!/  (patient|doctor|admin|hospital-admin|security-auditor|researcher)-portal:\n/.test(text('infrastructure/docker/compose.app.yml')), 'Legacy six Vite services remain');
 assert(declared.has('WEB_BASE_URL')&&declared.has('NEXT_PORT'), 'Missing Next.js frontend configuration');

@@ -17,15 +17,15 @@ type HospitalCode = typeof allowedCodes[number];
 class HospitalDb implements OnModuleInit, OnModuleDestroy {
   readonly db = createPrismaClient(process.env.HOSPITAL_DATABASE_URL || '');
   private cleanupTimer?: ReturnType<typeof setInterval>;
-  async onModuleInit(){
-    await this.db.$connect();
-    await this.removeExpiredTokens();
-    // Bounded TTL ledger: cleanup is distributed-safe across service replicas.
-    this.cleanupTimer=setInterval(()=>{void this.removeExpiredTokens().catch(e=>console.error('Replay cleanup failed',e));},60_000);
+  onModuleInit(){
+    // Serve health checks while PostgreSQL starts. Readiness probes the replay ledger separately.
+    void this.removeExpiredTokens();
+    this.cleanupTimer=setInterval(()=>{void this.removeExpiredTokens();},60_000);
     this.cleanupTimer.unref();
   }
   private async removeExpiredTokens(){
-    await this.db.usedServiceToken.deleteMany({where:{expiresAt:{lt:new Date()}}});
+    try { await this.db.usedServiceToken.deleteMany({where:{expiresAt:{lt:new Date()}}}); }
+    catch { console.error('Expired hospital service-token cleanup failed'); }
   }
   async onModuleDestroy(){
     if(this.cleanupTimer)clearInterval(this.cleanupTimer);
@@ -37,7 +37,7 @@ class HospitalController {
  constructor(private readonly database:HospitalDb) {}
  @Get('health') health(){ return {status:'ok', hospital:process.env.HOSPITAL_CODE, clinicalUse:false}; }
  @Get('health/ready') async ready(){
-   try {await this.database.db.$queryRaw`SELECT 1 AS ready`;}
+   try {await this.database.db.$queryRaw`SELECT 1 FROM "UsedServiceToken" LIMIT 1`;}
    catch {throw new ServiceUnavailableException('Hospital database not ready');}
    return {status:'ready',hospital:process.env.HOSPITAL_CODE,clinicalUse:false};
  }

@@ -76,6 +76,21 @@
       "type": "string"
     },
     {
+      "key": "cardanoRoot",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "laceFundingUtxo",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "laceWitness",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "departmentId",
       "value": "00000000-0000-4000-8000-000000000008",
       "type": "string"
@@ -461,6 +476,91 @@
         },
         "url": "{{baseUrl}}/api/v1/records/{{recordId}}/verification",
         "description": "Check commitment or confirmed Preprod anchor. Required role: owner patient OR scoped verified doctor. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "GET /admin/cardano/batches",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/cardano/batches",
+        "description": "List Preprod anchor batches. Required role: network_admin. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /admin/cardano/batches/{root}/prepare",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/cardano/batches/{{cardanoRoot}}/prepare",
+        "description": "Build a Preprod transaction for Lace signing. Required role: network_admin. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"utxos\": [\n    \"{{laceFundingUtxo}}\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST /admin/cardano/batches/{root}/submit",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/cardano/batches/{{cardanoRoot}}/submit",
+        "description": "Authorize submission of a Lace-signed Preprod transaction. Required role: network_admin. Local synthetic-data demo only.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"witness\": \"{{laceWitness}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
       }
     },
     {

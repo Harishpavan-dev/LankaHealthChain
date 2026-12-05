@@ -73,7 +73,7 @@ if [[ -f "$OUT_DIR/submitted.txt" && "$(<"$OUT_DIR/submitted.txt")" == "$TX_HASH
   exit 0
 fi
 case "${LHC_CARDANO_SUBMISSION_PROVIDER:-cli}" in
-  mesh)
+  mesh|koios)
     REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
     SIGNED="$(cd "$OUT_DIR" && pwd)/anchor.signed"
     pnpm --dir "$REPO" --filter @lhc/worker exec node dist/submit-preprod.js "$SIGNED" "$TX_HASH"

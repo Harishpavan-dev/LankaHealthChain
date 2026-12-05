@@ -153,6 +153,15 @@ test('dynamic hospital onboarding, patient matching and clinical exchange over t
   assert.equal(current.resource.meta.versionId, '2');
   const own = (await call('GET', '/patients/me/records/' + created.id, patient)).data;
   assert.equal(own.resource.valueQuantity.value, 120);
+  const latest = (await call('GET', '/patients/me/timeline/page?view=latest', patient)).data;
+  assert.deepEqual(latest.items.map(item => item.id), [revised.revisionId]);
+  const corrected = (await call('GET', '/patients/me/records/' + latest.items[0].id, patient)).data;
+  assert.equal(corrected.resource.valueQuantity.value, 125);
+  const history = (await call('GET', '/patients/me/timeline/page?view=all', patient)).data;
+  assert.deepEqual(new Set(history.items.map(item => item.id)), new Set([created.id, revised.revisionId]));
+  const afterOriginal = (await call('GET', `/patients/me/timeline/page?view=latest&cursor=${created.id}`, patient)).data;
+  assert.deepEqual(afterOriginal, { items: [], nextCursor: null });
+  await call('GET', '/patients/me/timeline/page?view=unknown', patient, undefined, [400]);
   await call('GET', '/patients/me/records/' + created.id, author.token, undefined, [403]);
 
   const request = (await call('POST', '/access-requests', requester.token, {

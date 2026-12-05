@@ -5,6 +5,7 @@ import { Shell,Gate,Metric } from '@/components/portal';
 import { HospitalRegistry } from '@/components/hospital-registry';
 import { ResearchRequests } from '@/components/research-requests';
 import { NetworkPolicy } from '@/components/network-policy';
+import { CardanoBatches } from '@/components/cardano-batches';
 type Hospital={id:string;code:string;name:string};
 type DependencyHealth={status:'ready'|'degraded';hospitals:{code:string;status:'ready'|'disabled'|'unavailable'}[];clinicalDataExposed:false};
 type WorkerStatus={status:'offline'|'stale'|'degraded'|'healthy';queued:number;deadLettered:number;prepared:number;lastSuccessAt:string|null;lastErrorCode:string|null;totalPrepared:number};
@@ -57,7 +58,7 @@ function Dashboard(){
  }
  return <Shell title="Network overview" subtitle="Monitor hospital readiness and manage administrative access." role="Network Admin"
   sections={[
-   ['network-status','Network status'],['network-policy','Access request policy'],['background-processing','Background processing'],['hospital-readiness','Hospital readiness'],
+   ['network-status','Network status'],['network-policy','Access request policy'],['background-processing','Background processing'],['cardano-batches','Cardano Preprod'],['hospital-readiness','Hospital readiness'],
    ['hospital-directory','Hospital directory'],['hospital-operators','Hospital operators'],['research-requests','Research requests'],['research-approvals','Research approvals'],
   ]}>
  {error&&<div className="notice error" role="alert">{error}</div>}
@@ -87,6 +88,7 @@ function Dashboard(){
   {worker&&<div className="metric-grid"><Metric label="Queued outbox events" value={worker.queued}/><Metric label="Prepared anchors" value={worker.prepared}/><Metric label="Dead-letter events" value={worker.deadLettered}/></div>}
   {worker?.lastErrorCode&&<p className="muted" role="status">Most recent worker error: {worker.lastErrorCode}</p>}
  </div>
+ <CardanoBatches />
  <div className="section-head"><h2 id="hospital-readiness">Hospital readiness</h2></div>
  <div className="card" aria-label="Readiness summary">{dependencies?.hospitals.map(h=><div className="record" key={h.code}>
   <div className="record-title">{h.code.charAt(0).toUpperCase()+h.code.slice(1)} hospital API</div>

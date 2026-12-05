@@ -3,9 +3,11 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { api } from '@/lib/auth';
 import { resourceLabel, statusLabel } from '@/lib/display-labels';
+import { labReportResource, readLabReport, type LabReportDraft } from '@/lib/lab-report';
 import { TextField } from './onboarding-fields';
+import { CardanoIntegrity } from './cardano-integrity';
 
-type RecordSummary = { id: string; recordVersion: number; resourceType: string; anchorStatus: string };
+type RecordSummary = { id: string; revisionId: string; recordVersion: number; resourceType: string; anchorStatus: string };
 type RecordDetail = RecordSummary & { resource: Record<string, unknown> };
 type RecordPage = { items: RecordSummary[]; nextCursor: string | null };
 type PatientSummary = { id: string; displayName: string; dateOfBirth: string | null };
@@ -15,7 +17,6 @@ const templates: Record<string, object> = {
   Diagnosis: { resourceType: 'Condition', code: { text: '' } },
   Allergy: { resourceType: 'AllergyIntolerance', code: { text: '' } },
   Prescription: { resourceType: 'MedicationRequest', status: 'active', intent: 'order', medicationCodeableConcept: { text: '' } },
-  'Lab report': { resourceType: 'DiagnosticReport', status: 'final', code: { text: '' }, conclusion: '' },
   Observation: { resourceType: 'Observation', status: 'final', code: { text: '' } },
 };
 
@@ -35,6 +36,7 @@ export function LocalRecords({ patientId, idPattern, onPatientChange }: {
   const [selected, setSelected] = useState<RecordDetail | null>(null);
   const [profile, setProfile] = useState<PatientSummary | null>(null);
   const [draft, setDraft] = useState('');
+  const [labReport, setLabReport] = useState<LabReportDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -60,16 +62,32 @@ export function LocalRecords({ patientId, idPattern, onPatientChange }: {
   async function edit(id: string) {
     const record = await api<RecordDetail>(`/records/local/${id}`);
     setSelected(record);
+    const report = readLabReport(record.resource);
+    const conclusion = record.resource.conclusion;
+    setLabReport(report?.title && (conclusion === undefined || typeof conclusion === 'string')
+      ? { title: report.title, conclusion: report.conclusion } : null);
     setDraft(JSON.stringify(record.resource, null, 2));
+  }
+
+  function resetEditor() {
+    setSelected(null);
+    setDraft('');
+    setLabReport(null);
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(async () => {
       let resource: Record<string, unknown>;
-      try { resource = JSON.parse(draft); } catch { throw new Error('Enter valid FHIR resource JSON.'); }
-      if (!resource || typeof resource !== 'object' || Array.isArray(resource))
-        throw new Error('The FHIR resource must be a JSON object.');
+      if (labReport) {
+        const report = labReportResource(labReport, selected?.resource);
+        if (!report.code.text) throw new Error('Enter a lab report title.');
+        resource = report;
+      } else {
+        try { resource = JSON.parse(draft); } catch { throw new Error('Enter valid FHIR resource JSON.'); }
+        if (!resource || typeof resource !== 'object' || Array.isArray(resource))
+          throw new Error('The FHIR resource must be a JSON object.');
+      }
       if (selected) {
         await api(`/records/${selected.id}`, { method: 'PATCH', body: JSON.stringify({ expectedVersion: selected.recordVersion, resource }) });
       } else {
@@ -80,8 +98,7 @@ export function LocalRecords({ patientId, idPattern, onPatientChange }: {
         }) });
         pending.current = null;
       }
-      setSelected(null);
-      setDraft('');
+      resetEditor();
       setNotice('Medical record saved.');
       await load(patientId);
     });
@@ -94,8 +111,7 @@ export function LocalRecords({ patientId, idPattern, onPatientChange }: {
     {notice && <p className="notice" role="status">{notice}</p>}
     <form onSubmit={event => {
       event.preventDefault();
-      setSelected(null);
-      setDraft('');
+      resetEditor();
       void run(async () => {
         const result = await api<{ patient: PatientSummary }>(`/patients/${patientId}/local-timeline`);
         setProfile(result.patient);
@@ -103,7 +119,7 @@ export function LocalRecords({ patientId, idPattern, onPatientChange }: {
       });
     }}>
       <TextField label="Patient ID" required pattern={idPattern} value={patientId} disabled={busy}
-        onChange={event => { setSelected(null); setDraft(''); onPatientChange(event.target.value); }} />
+        onChange={event => { resetEditor(); onPatientChange(event.target.value); }} />
       <button className="btn secondary" disabled={busy}>{busy ? 'Working…' : 'Load my records for this patient'}</button>
     </form>
     {profile?.id === patientId && <p className="field">
@@ -118,13 +134,21 @@ export function LocalRecords({ patientId, idPattern, onPatientChange }: {
     </div>)}
     {visiblePage?.nextCursor && <button className="btn secondary" disabled={busy}
       onClick={() => run(() => load(patientId, visiblePage.nextCursor!))}>More records</button>}
+    {selected && <CardanoIntegrity key={selected.revisionId} revisionId={selected.revisionId} anchorStatus={selected.anchorStatus} />}
     {visiblePage && <form onSubmit={save} className="field">
       {!selected && <div className="form-grid">
-        <label className="field">Clinical record template<select className="input" value=""
-          onChange={event => { if (event.target.value) setDraft(JSON.stringify(templates[event.target.value], null, 2)); }}>
-          <option value="">Choose template</option>{Object.keys(templates).map(name => <option key={name}>{name}</option>)}
+        <label className="field">Clinical record template<select className="input" disabled={busy} value={labReport ? 'Lab report' : ''}
+          onChange={event => {
+            const name = event.target.value;
+            const isLabReport = name === 'Lab report';
+            setLabReport(isLabReport ? { title: '', conclusion: '' } : null);
+            setDraft(name && !isLabReport ? JSON.stringify(templates[name], null, 2) : '');
+          }}>
+          <option value="">Choose template</option>
+          <option>Lab report</option>
+          {Object.keys(templates).map(name => <option key={name}>{name}</option>)}
         </select></label>
-        <TextField label="Attach PDF or PNG (up to 128 KiB)" type="file" accept="application/pdf,image/png" disabled={busy}
+        {!labReport && <TextField label="Attach PDF or PNG (up to 128 KiB)" type="file" accept="application/pdf,image/png" disabled={busy}
           onChange={event => {
             const file = event.target.files?.[0];
             event.target.value = '';
@@ -136,17 +160,29 @@ export function LocalRecords({ patientId, idPattern, onPatientChange }: {
               setDraft(JSON.stringify({ resourceType: 'DocumentReference', status: 'current',
                 content: [{ attachment: { contentType: file.type, size: file.size, data } }] }, null, 2));
             });
-          }} />
+          }} />}
       </div>}
-      <label className="field">{selected ? `Edit ${resourceLabel(selected.resourceType)} (version ${selected.recordVersion})` : 'New FHIR R4 record'}
-        <textarea className="input" rows={9} required maxLength={262144} value={draft}
+      {labReport ? <>
+        {selected && <p className="record-meta">Editing version {selected.recordVersion}. Saving creates a new version.</p>}
+        <TextField label="Lab report title" name="labReportTitle" required maxLength={1024} disabled={busy} value={labReport.title}
+          onChange={event => setLabReport({ ...labReport, title: event.target.value })} />
+        <label className="field">Result or conclusion (optional)
+          <textarea className="input" name="labReportConclusion" rows={5} maxLength={262144} disabled={busy} value={labReport.conclusion}
+            onChange={event => setLabReport({ ...labReport, conclusion: event.target.value })} />
+        </label>
+      </> : <label className="field">{selected ? `Edit ${resourceLabel(selected.resourceType)} (version ${selected.recordVersion})` : 'New FHIR R4 record'}
+        <textarea className="input" rows={9} required maxLength={262144} disabled={busy} value={draft}
           placeholder={'{ "resourceType": "Condition", "code": { "text": "Clinical finding" } }'}
           onChange={event => setDraft(event.target.value)} />
-      </label>
+      </label>}
       <div className="actions">
         <button className="btn" disabled={busy}>{selected ? 'Save revision' : 'Create record'}</button>
+        {labReport && <button type="button" className="btn secondary" disabled={busy} onClick={() => {
+          setDraft(JSON.stringify(labReportResource(labReport, selected?.resource), null, 2));
+          setLabReport(null);
+        }}>Edit FHIR JSON</button>}
         {selected && <button type="button" className="btn secondary" disabled={busy}
-          onClick={() => { setSelected(null); setDraft(''); }}>Close editor</button>}
+          onClick={resetEditor}>Close editor</button>}
       </div>
     </form>}
   </section>;

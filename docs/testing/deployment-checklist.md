@@ -18,10 +18,16 @@
 - [ ] Alter source FHIR payload; integrity mismatch fails and is logged
 - [x] Revocation blocks subsequent doctor reads
 - [x] Compiled API refuses `CONSENT_MODE=local-demo` in production
-- [ ] Preprod signed batch transaction is included and metadata verified; DB anchors updated
-- [ ] Midnight Ledger 9 contract compiles and is proven/deployed with wallet and local prover
+- [x] Local Cardano tests cover Mesh serialization, Lace-format signature validation, PostgreSQL persistence, same-transaction retries, confirmation depth, expiry, and exact-revision proofs.
+- [x] Live Koios Preprod reads confirm a spendable output and current fees, and can retrieve indexed transaction evidence. An unsigned Mesh transaction was built using the observed funding and fee data.
+- [ ] Approve a synthetic batch in funded Lace, confirm its Koios Preprod submission, and capture the transaction hash, batch root, and count from the confirmed batch.
+- [ ] Open the transaction in the Preprod explorer and match metadata label `1900` to the batch. Verify the exact saved revision in the Doctor portal and record the **Verified** result. [Funded-wallet procedure](../../contracts/cardano/README.md#run-a-funded-wallet-smoke-test)
+- [x] Compact 0.36.1 generates prover and verifier keys for all three consent circuits. Local simulation covers grant, wrong scope, wrong witness, duplicate grant and revocation.
+- [x] Proof server 9.0.2 generates proofs for synthetic grant, verification and revocation on loopback.
+- [ ] Deploy the Midnight Ledger 9 contract and confirm lifecycle transactions on testnet with a wallet
 - [ ] Testnet proof is bound to scoped consent and current revocation state; no bypass of backend RBAC
-- [ ] Run bounded k6 smoke, measure P50/P95, test failover and replay-cache behavior under replicas
+- [x] Loopback k6 readiness smoke passed 80 requests at 10 concurrent clients. P50 was 46 ms and P95 was 150 ms for this local run.
+- [ ] Test failover and replay-cache behavior under replicas
 - [ ] Independent security/privacy review and clinical/authority approval BEFORE any real patient data
 
 Checked items describe verification on the isolated synthetic stack. See the [release verification report](RELEASE_VERIFICATION_0.13.md).

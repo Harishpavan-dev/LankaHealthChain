@@ -46,14 +46,23 @@ A subsequent doctor fetch is expected to return **HTTP 403**. Already retrieved 
 ## 3. View timeline and anchor status
 
 ```bash
-curl --fail-with-body "$API/patients/me/timeline/page?limit=25" \
+curl --fail-with-body "$API/patients/me/timeline/page?limit=25&view=latest" \
  -H "Authorization: Bearer $PATIENT_TOKEN"
 
 curl --fail-with-body "$API/records/$RECORD_ID/verification" \
  -H "Authorization: Bearer $PATIENT_TOKEN"
 ```
 
-The returned `onchainVerified` should not be interpreted as true without live Preprod evidence. A `PENDING`/`LOCAL_COMMITMENT_ONLY` entry is an offline commitment, not a chain transaction.
+Use the timeline item's `id` as `RECORD_ID`. For a report author, the `GET /records/local/{id}` response also includes the exact `revisionId`. `onchainVerified: true` means the server checked that revision against the confirmed Preprod transaction. With a transaction hash, the response includes `explorerUrl`. Pending or submitted anchors can return `integrity: "LOCAL_COMMITMENT_ONLY"` with `onchainVerified: false`.
+
+To see batch progress, use a network admin access token as `ADMIN_TOKEN`.
+
+```bash
+curl --fail-with-body "$API/admin/cardano/batches?limit=25" \
+ -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+The batch row shows `root`, `recordCount`, `status`, and `txHash`. Use **Network Admin → Cardano Preprod** for Lace signing. [Cardano operator guide](../../contracts/cardano/README.md)
 
 ## 4. Create a synthetic Observation
 

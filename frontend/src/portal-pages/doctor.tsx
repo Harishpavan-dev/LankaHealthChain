@@ -6,6 +6,7 @@ import { resourceLabel, statusLabel } from '@/lib/display-labels';
 import { PatientRegistration } from '@/components/patient-registration';
 import { LocalRecords } from '@/components/local-records';
 import { Referrals } from '@/components/referrals';
+import { CardanoIntegrity } from '@/components/cardano-integrity';
 
 type AccessRequest = { id: string; status: string; purpose: string; requestedTypes: string[]; createdAt: string; decisionDeadlineAt: string };
 type RecordResult = {
@@ -249,7 +250,8 @@ function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
       {records?.items.length === 0 && <p className="empty">No matching records for this request.</p>}
       {records?.items.map(record => <details key={record.recordId} className="record-detail">
         <summary>{resourceLabel(record.resource.resourceType)} · {record.sourceHospital}{record.recordVersion ? ` · Version ${record.recordVersion}` : ''}</summary>
-        <p className="muted">Local integrity {record.integrity.localHash} · Cardano {record.integrity.cardano}</p>
+        <p className="muted">Local integrity {record.integrity.localHash}</p>
+        <CardanoIntegrity revisionId={record.recordId} anchorStatus={record.integrity.cardano} />
         <pre className="json">{JSON.stringify(record.resource, null, 2)}</pre>
       </details>)}
       {records?.nextCursor && <button className="btn secondary" disabled={action !== null} onClick={() => getRecords(activeRequest, records.nextCursor ?? undefined)}>{action === 'read' ? 'Loading…' : 'Load more records'}</button>}

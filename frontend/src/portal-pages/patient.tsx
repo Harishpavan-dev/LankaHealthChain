@@ -8,6 +8,7 @@ import { PatientServices } from '@/components/patient-services';
 import { Referrals } from '@/components/referrals';
 import type { ResultPage } from '@/components/workflow-state';
 import { downloadJson } from '@/lib/download';
+import { readLabReport } from '@/lib/lab-report';
 
 type AccessRequest = {
   id: string;
@@ -19,8 +20,11 @@ type AccessRequest = {
 };
 type Consent = { id: string; status: string; expiresAt: string; allowedTypes: string[] };
 type Timeline = { id: string; resourceType: string; recordVersion: number; anchorStatus: string; createdAt: string; hospital: { name: string } };
+type TimelineView = 'latest' | 'all';
 type AuditEvent = { id: string; action: string; outcome: string; createdAt: string; hospital?: { name: string } | null; purpose?: string };
-type Verification = { cardanoStatus: string; onchainVerified: boolean; reason?: string };
+type Verification = { cardanoStatus: string; onchainVerified: boolean; reason?: string; explorerUrl?: string | null };
+
+const timelinePath = '/patients/me/timeline/page';
 
 export function App() {
   return <Gate role="Patient"><Dashboard /></Gate>;
@@ -30,18 +34,25 @@ function Dashboard() {
   const [requests, setRequests] = useState<AccessRequest[]>([]);
   const [consents, setConsents] = useState<Consent[]>([]);
   const [timeline, setTimeline] = useState<Timeline[]>([]);
+  const [timelineView, setTimelineView] = useState<TimelineView>('latest');
   const [audit, setAudit] = useState<AuditEvent[]>([]);
   const [cursors, setCursors] = useState<Record<'consents' | 'timeline' | 'audit', string | null>>({
     consents: null, timeline: null, audit: null,
   });
   const [recordType, setRecordType] = useState('');
   const [verifications, setVerifications] = useState<Record<string, Verification>>({});
-  const [openedRecord, setOpenedRecord] = useState<{ id: string; resource: object } | null>(null);
+  const [openedRecord, setOpenedRecord] = useState<{ id: string; resource: Record<string, unknown> } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  function replaceTimeline(items: Timeline[]) {
+    setTimeline(items);
+    setRecordType(previous => items.some(record => record.resourceType === previous) ? previous : '');
+    setOpenedRecord(previous => previous && items.some(record => record.id === previous.id) ? previous : null);
+  }
 
   async function refresh(signal?: AbortSignal) {
     setRefreshing(true);
@@ -50,16 +61,15 @@ function Dashboard() {
       const [pending, permissions, records, events] = await Promise.all([
         api<AccessRequest[]>('/patients/me/access-requests', { signal }),
         api<ResultPage<Consent>>('/patients/me/consents/page?limit=25', { signal }),
-        api<ResultPage<Timeline>>('/patients/me/timeline/page?limit=25', { signal }),
+        api<ResultPage<Timeline>>(`${timelinePath}?limit=25&view=${timelineView}`, { signal }),
         api<ResultPage<AuditEvent>>('/audit/me/page?limit=25', { signal }),
       ]);
       if (signal?.aborted) return;
       setRequests(pending);
       setConsents(permissions.items);
-      setTimeline(records.items);
+      replaceTimeline(records.items);
       setAudit(events.items);
       setCursors({ consents: permissions.nextCursor, timeline: records.nextCursor, audit: events.nextCursor });
-      setRecordType(previous => records.items.some(record => record.resourceType === previous) ? previous : '');
       setLoaded(true);
     } catch (error) {
       if (!signal?.aborted) setError(error instanceof Error ? error.message : String(error));
@@ -68,12 +78,25 @@ function Dashboard() {
     }
   }
 
-  async function more<T>(section: keyof typeof cursors, path: string, append: (items: T[]) => void) {
+  async function changeTimelineView(view: TimelineView) {
+    setBusy(true);
+    setError('');
+    try {
+      const page = await api<ResultPage<Timeline>>(`${timelinePath}?limit=25&view=${view}`);
+      replaceTimeline(page.items);
+      setTimelineView(view);
+      setCursors(previous => ({ ...previous, timeline: page.nextCursor }));
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function more<T>(section: keyof typeof cursors, path: string, append: (items: T[]) => void, filters: Record<string, string> = {}) {
     const cursor = cursors[section];
     if (!cursor) return;
     setBusy(true); setError('');
     try {
-      const page = await api<ResultPage<T>>(path + '?limit=25&cursor=' + encodeURIComponent(cursor));
+      const params = new URLSearchParams({ ...filters, limit: '25', cursor });
+      const page = await api<ResultPage<T>>(`${path}?${params}`);
       append(page.items);
       setCursors(previous => ({ ...previous, [section]: page.nextCursor }));
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
@@ -144,7 +167,7 @@ function Dashboard() {
     setBusy(true);
     setError('');
     try {
-      const { resource } = await api<{ resource: object }>(`/patients/me/records/${id}`);
+      const { resource } = await api<{ resource: Record<string, unknown> }>(`/patients/me/records/${id}`);
       setOpenedRecord({ id, resource });
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
@@ -154,6 +177,8 @@ function Dashboard() {
     if (!openedRecord) return;
     downloadJson('record-' + openedRecord.id + '.json', openedRecord.resource, 'application/fhir+json');
   }
+
+  const openedLabReport = openedRecord && readLabReport(openedRecord.resource);
 
   return <Shell title="Your medical history" subtitle="Review your records and manage who can access them." role="Patient"
     sections={loaded ? [
@@ -179,6 +204,14 @@ function Dashboard() {
         <section className="card patient-panel" aria-labelledby="medical-records">
           <div className="panel-head">
             <h2 id="medical-records">Medical record references</h2>
+            <div className="panel-filter">
+              <label htmlFor="record-versions">Versions</label>
+              <select id="record-versions" className="input" value={timelineView} disabled={busy || refreshing}
+                onChange={event => changeTimelineView(event.target.value === 'all' ? 'all' : 'latest')}>
+                <option value="latest">Latest versions</option>
+                <option value="all">All versions</option>
+              </select>
+            </div>
             {recordTypes.length > 1 && <div className="panel-filter">
               <label htmlFor="record-type">Record type</label>
               <select id="record-type" className="input" value={recordType} onChange={event => setRecordType(event.target.value)}>
@@ -203,6 +236,7 @@ function Dashboard() {
                       ? (verification.onchainVerified ? 'On-chain verified' : `Not verified: ${verification.reason || statusLabel(verification.cardanoStatus)}`)
                       : `Anchor: ${statusLabel(record.anchorStatus)}`}
                   </span>
+                  {verification?.explorerUrl && <a className="btn secondary" href={verification.explorerUrl} target="_blank" rel="noreferrer">View transaction ↗</a>}
                   <button className="btn secondary" disabled={busy} onClick={() => verifyAnchor(record.id)}>Verify Cardano</button>
                   <button className="btn secondary" disabled={busy} onClick={() => openRecord(record.id)}>
                     {openedRecord?.id === record.id ? 'Hide record' : 'View record'}
@@ -210,14 +244,24 @@ function Dashboard() {
                 </div>
               </div>
               {openedRecord?.id === record.id && <div>
-                <pre className="json">{JSON.stringify(openedRecord.resource, null, 2)}</pre>
+                {openedLabReport ? <>
+                  <div className="record-detail">
+                    <h3 className="record-title [overflow-wrap:anywhere]">{openedLabReport.title || 'Lab report'}</h3>
+                    {openedLabReport.status && <p className="record-meta">Status {statusLabel(openedLabReport.status.replaceAll('-', '_'))}</p>}
+                    {openedLabReport.conclusion && <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{openedLabReport.conclusion}</p>}
+                  </div>
+                  <details className="record-detail">
+                    <summary>View FHIR JSON</summary>
+                    <pre className="json">{JSON.stringify(openedRecord.resource, null, 2)}</pre>
+                  </details>
+                </> : <pre className="json">{JSON.stringify(openedRecord.resource, null, 2)}</pre>}
                 <button className="btn secondary" onClick={downloadRecord}>Download FHIR JSON</button>
               </div>}
               </div>;
             })}
           </div>
           {cursors.timeline && <button className="btn secondary" disabled={busy || refreshing}
-            onClick={() => more<Timeline>('timeline', '/patients/me/timeline/page', rows => setTimeline(prior => [...prior, ...rows]))}>Older records</button>}
+            onClick={() => more<Timeline>('timeline', timelinePath, rows => setTimeline(prior => [...prior, ...rows]), { view: timelineView })}>Older records</button>}
         </section>
         <div className="patient-side">
           {!hasPendingRequests && requestsPanel}

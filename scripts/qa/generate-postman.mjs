@@ -6,6 +6,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 const api=JSON.parse(readFileSync('docs/api/openapi.json','utf8'));
 const variables={baseUrl:'http://localhost:3000',accessToken:'',patientId:'b1111111-1111-4111-8111-111111111111',requestId:'00000000-0000-4000-8000-000000000001',consentId:'00000000-0000-4000-8000-000000000002',recordId:'00000000-0000-4000-8000-000000000003',doctorId:'00000000-0000-4000-8000-000000000004',operatorId:'00000000-0000-4000-8000-000000000005',researchGrantId:'00000000-0000-4000-8000-000000000006',hospitalCode:'venus',staffSubject:'44444444-4444-4444-8444-444444444444'};
 Object.assign(variables,{hospitalId:'00000000-0000-4000-8000-000000000007',setupToken:'',newPassword:''});
+Object.assign(variables,{cardanoRoot:'',laceFundingUtxo:'',laceWitness:''});
 Object.assign(variables,{departmentId:'00000000-0000-4000-8000-000000000008',referralId:'00000000-0000-4000-8000-000000000009',
   notificationId:'00000000-0000-4000-8000-000000000010',caseId:'00000000-0000-4000-8000-000000000011',
   researchRequestId:'00000000-0000-4000-8000-000000000012',auditEventId:'00000000-0000-4000-8000-000000000013'});
@@ -39,6 +40,8 @@ const bodyFor=(operationId)=>{
  if(operationId.startsWith('searchPatientAs'))return identity;
  if(operationId.startsWith('registerPatientAs'))return {...identity,identityVerified:true,email:'patient-new@example.invalid'};
  if(operationId==='reviseAuthoredRecord')return {expectedVersion:1,resource:{resourceType:'Observation',status:'amended',code:{text:'Synthetic measurement'},valueQuantity:{value:125,unit:'mmHg'}}};
+ if(operationId==='prepareCardanoBatch')return {utxos:['{{laceFundingUtxo}}']};
+ if(operationId==='submitCardanoBatch')return {witness:'{{laceWitness}}'};
  return undefined;
 };
 function pathToVars(path){
@@ -46,6 +49,7 @@ function pathToVars(path){
    'access-requests':'requestId',consents:'consentId',patients:'patientId',records:'recordId','records/local':'recordId',
    departments:'departmentId',referrals:'referralId',notifications:'notificationId',cases:'caseId','research-requests':'researchRequestId'};
  return path.replace(/\{code\}/g,'{{hospitalCode}}')
+   .replace(/\{root\}/g,'{{cardanoRoot}}')
    .replace(/\/(records\/local|[a-z-]+)\/\{id\}/g,(_,segment)=>`/${segment}/{{${ids[segment]}}}`);
 }
 const item=[];

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { configuredHttpBase } from '@lhc/shared/runtime-config';
 
 type AccountRole = 'hospital_admin' | 'doctor' | 'patient';
-type KeycloakUser = { id: string; enabled: boolean; email: string };
+type KeycloakUser = { id: string; enabled: boolean; email: string; requiredActions?: string[] };
 type Token = { access_token: string };
 
 @Injectable()
@@ -66,6 +66,14 @@ export class KeycloakAdminService {
     }
     if (!user || user.enabled || user.email !== email) {
       throw new ConflictException('This email is already associated with a login or another invitation');
+    }
+    const staffRequiresOtp = role !== 'patient' && process.env.KEYCLOAK_REQUIRE_STAFF_TOTP === 'true';
+    const requiredActions = user.requiredActions ?? [];
+    if (staffRequiresOtp && !requiredActions.includes('CONFIGURE_TOTP')) {
+      const updated = await request(`users/${encodeURIComponent(user.id)}`, 'PUT', {
+        requiredActions: [...requiredActions, 'CONFIGURE_TOTP'],
+      });
+      if (!updated.ok) throw new ServiceUnavailableException('Keycloak staff authenticator setup could not be configured');
     }
     const roleResponse = await request(`roles/${role}`);
     if (!roleResponse.ok) throw new ServiceUnavailableException('Keycloak role lookup failed');

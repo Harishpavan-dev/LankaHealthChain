@@ -28,7 +28,9 @@ export class AccessController {
    return this.records.forPatient(req.principal, id);
  }
  @Get('patients/me/timeline/page') timelinePage(@Req() req:AuthenticatedRequest,
-   @Query('limit') limit?:string,@Query('cursor') cursor?:string){return this.svc.timelinePage(req.principal,limit,cursor);}
+   @Query('limit') limit?:string,@Query('cursor') cursor?:string,@Query('view') view?:string){
+   return this.svc.timelinePage(req.principal,limit,cursor,view);
+ }
  @Get('patients/me/consents') consents(@Req() req:AuthenticatedRequest) {return this.svc.myConsents(req.principal);}
  @Get('patients/me/consents/page') consentsPage(@Req() req:AuthenticatedRequest,
    @Query('limit') limit?:string,@Query('cursor') cursor?:string){return this.svc.myConsentsPage(req.principal,limit,cursor);}

@@ -76,7 +76,10 @@ async function browserPage(port, width) {
     const fill = (selector, value) => eventually(() => evaluate(`(() => {
       const node = document.querySelector(${JSON.stringify(selector)});
       if (!node || !node.getClientRects().length) return false;
-      node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event('input', { bubbles: true })); return true;
+      const prototype = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(prototype, 'value').set.call(node, ${JSON.stringify(value)});
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
     })()`), 'Form field not available');
     return {
       click, fill, evaluate,
@@ -163,5 +166,65 @@ test('network approval issues a setup link redeemed by a hospital administrator'
   } finally {
     await operator?.close();
     await admin.close();
+  }
+});
+
+test('doctor records a lab result with the form and the patient can read it', { skip: !enabled, timeout: 50_000 }, async () => {
+  assert.ok(origin && loopback(origin), 'Browser suite requires a loopback app');
+  const title = 'Synthetic lab report ' + randomUUID().slice(0, 8);
+  const conclusion = 'Synthetic result for the lab report workflow.';
+  const editor = 'section[aria-labelledby="local-records"]';
+  const doctor = await browserPage(19389, 1280);
+  let patient;
+  try {
+    await doctor.go('/doctor');
+    await signIn(doctor, 'doctor', process.env.LHC_DEMO_DOCTOR_PASSWORD);
+    await doctor.fill(`${editor} input[required]`, process.env.NEXT_PUBLIC_DEMO_PATIENT_ID);
+    await doctor.click(`${editor} button`, 'Load my records for this patient');
+    async function selectLabReport() {
+      await eventually(() => doctor.evaluate(`(() => {
+        const template = document.querySelector(${JSON.stringify(editor + ' select')});
+        if (!template || template.disabled) return false;
+        template.value = 'Lab report';
+        template.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`), 'Lab report template was unavailable');
+      await doctor.fill(`${editor} input[name=labReportTitle]`, title);
+      await doctor.fill(`${editor} textarea[name=labReportConclusion]`, conclusion);
+    }
+
+    await selectLabReport();
+    await doctor.click(`${editor} button`, 'Edit FHIR JSON');
+    const draft = await doctor.evaluate(`document.querySelector(${JSON.stringify(editor + ' textarea')}).value`);
+    assert.deepEqual(JSON.parse(draft), { resourceType: 'DiagnosticReport', status: 'final', code: { text: title }, conclusion });
+
+    await selectLabReport();
+    await doctor.click(`${editor} button`, 'Create record');
+    const saveOutcome = await eventually(() => doctor.evaluate(`
+      document.querySelector('${editor} [role=alert], ${editor} [role=status]')?.textContent`), 'Doctor did not save the lab report');
+    assert.equal(saveOutcome, 'Medical record saved.');
+
+    patient = await browserPage(19390, 390);
+    await patient.go('/patient');
+    await signIn(patient, 'patient', process.env.LHC_DEMO_PATIENT_PASSWORD);
+    await eventually(() => patient.evaluate(`(() => {
+      const row = [...document.querySelectorAll('section[aria-labelledby="medical-records"] .record')]
+        .find(record => record.querySelector('.record-title')?.textContent === 'Diagnostic Report');
+      const button = [...(row?.querySelectorAll('button') || [])]
+        .find(item => item.textContent.trim() === 'View record' && !item.disabled);
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`), 'Lab report was missing from the patient timeline');
+    await eventually(() => patient.evaluate(`[...document.querySelectorAll('.record-detail h3')]
+      .some(item => item.textContent === ${JSON.stringify(title)} && item.parentElement.textContent.includes(${JSON.stringify(conclusion)}))`), 'Patient did not see the saved lab report');
+    await patient.click('summary', 'View FHIR JSON');
+    const report = JSON.parse(await patient.evaluate('document.querySelector("details[open] pre.json").textContent'));
+    assert.equal(report.code.text, title);
+    assert.equal(report.conclusion, conclusion);
+    assert.ok(await patient.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Lab report overflows at mobile width');
+  } finally {
+    await patient?.close();
+    await doctor.close();
   }
 });

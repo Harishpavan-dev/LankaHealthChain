@@ -45,6 +45,10 @@
       "description": "Verification operations"
     },
     {
+      "name": "Cardano",
+      "description": "Operator submission and confirmation of synthetic record batch roots on Preprod"
+    },
+    {
       "name": "Audit",
       "description": "Audit operations"
     },
@@ -1035,6 +1039,20 @@
               "format": "uuid"
             },
             "description": "Last id from previous page; must belong to the scoped patient"
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "latest"
+              ],
+              "default": "all"
+            },
+            "description": "Use latest to return only the highest version of each hospital record"
           }
         ]
       }
@@ -1826,7 +1844,7 @@
         ],
         "operationId": "getRecordVerification",
         "summary": "Check commitment or confirmed Preprod anchor",
-        "description": "onchainVerified=true only after Blockfrost Preprod metadata check. Otherwise local commitment or UNVERIFIED status.",
+        "description": "Available to the patient owner, record author at the same hospital, or a verified doctor with active scoped consent. onchainVerified=true requires a Preprod transaction, three confirmations, the expected metadata and the exact revision's inclusion proof.",
         "x-required-role": "owner patient OR scoped verified doctor",
         "responses": {
           "200": {
@@ -1926,6 +1944,266 @@
             }
           }
         ]
+      }
+    },
+    "/admin/cardano/batches": {
+      "get": {
+        "tags": [
+          "Cardano"
+        ],
+        "operationId": "listCardanoBatches",
+        "summary": "List Preprod anchor batches",
+        "x-required-role": "network_admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Batch summaries and operator capabilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "nextCursor",
+                    "providerConfigured",
+                    "canSubmit"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CardanoBatch"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "providerConfigured": {
+                      "type": "boolean"
+                    },
+                    "canSubmit": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page input"
+          },
+          "401": {
+            "description": "Invalid bearer token"
+          },
+          "403": {
+            "description": "Network admin required"
+          }
+        }
+      }
+    },
+    "/admin/cardano/batches/{root}/prepare": {
+      "post": {
+        "tags": [
+          "Cardano"
+        ],
+        "operationId": "prepareCardanoBatch",
+        "summary": "Build a Preprod transaction for Lace signing",
+        "description": "A configured Keycloak operator subject is required. The funding input is checked on Preprod.",
+        "x-required-role": "network_admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "utxos"
+                ],
+                "properties": {
+                  "utxos": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 40,
+                    "items": {
+                      "type": "string",
+                      "description": "CIP-30 CBOR transaction unspent output in hex"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Reserved unsigned transaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "unsignedTx",
+                    "expiresSlot"
+                  ],
+                  "properties": {
+                    "unsignedTx": {
+                      "type": "string",
+                      "description": "Unsigned transaction CBOR in hex"
+                    },
+                    "expiresSlot": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid root or wallet inputs"
+          },
+          "401": {
+            "description": "Invalid bearer token"
+          },
+          "403": {
+            "description": "Authorized operator required"
+          },
+          "404": {
+            "description": "Batch not found"
+          },
+          "409": {
+            "description": "Batch or funding input unavailable"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Preprod provider unavailable"
+          }
+        }
+      }
+    },
+    "/admin/cardano/batches/{root}/submit": {
+      "post": {
+        "tags": [
+          "Cardano"
+        ],
+        "operationId": "submitCardanoBatch",
+        "summary": "Authorize submission of a Lace-signed Preprod transaction",
+        "description": "Durably queues the exact signed bytes for submission and confirmation. The request does not establish confirmation.",
+        "x-required-role": "network_admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "witness"
+                ],
+                "properties": {
+                  "witness": {
+                    "type": "string",
+                    "description": "Lace CIP-30 witness set CBOR in hex"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Submission authorized. Provider acknowledgement is reported by submittedAt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardanoBatch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid signature or root"
+          },
+          "401": {
+            "description": "Invalid bearer token"
+          },
+          "403": {
+            "description": "Authorized operator required"
+          },
+          "404": {
+            "description": "Batch not found"
+          },
+          "409": {
+            "description": "Draft changed or expired"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Preprod provider unavailable"
+          }
+        }
       }
     },
     "/admin/summary": {
@@ -7974,7 +8252,28 @@
             "type": "string"
           },
           "txHash": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "batchId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "merkleRoot": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "explorerUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": false,
@@ -7983,6 +8282,97 @@
           "onchainVerified",
           "cardanoStatus"
         ]
+      },
+      "CardanoBatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "root",
+          "recordCount",
+          "status",
+          "txHash",
+          "explorerUrl",
+          "createdAt",
+          "checkedAt",
+          "submittedAt",
+          "confirmedAt",
+          "confirmationBlock",
+          "errorCode"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Batch ID is the Merkle root"
+          },
+          "root": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "recordCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SUBMITTED",
+              "CONFIRMED",
+              "FAILED"
+            ]
+          },
+          "txHash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "explorerUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checkedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confirmedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confirmationBlock": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "AdminSummary": {
         "type": "object",

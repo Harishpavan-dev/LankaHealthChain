@@ -36,6 +36,12 @@ importers:
       '@lhc/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@meshsdk/common':
+        specifier: 1.9.0-beta.100
+        version: 1.9.0-beta.100
+      '@meshsdk/core-cst':
+        specifier: 1.9.0-beta.100
+        version: 1.9.0-beta.100(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.2.5)(rxjs@7.8.2)
       '@nestjs/common':
         specifier: ^12.0.0
         version: 12.6.2(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)

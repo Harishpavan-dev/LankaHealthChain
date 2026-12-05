@@ -1,6 +1,6 @@
 # LankaHealthChain v0.13.0 — Installation Guide
 
-> **Important:** This source is suitable for synthetic test data only. A functioning local demo is not equivalent to a deployed, audited clinical system. Midnight ZK consent and Cardano Preprod anchoring need separately configured/tested real network integrations.
+> **Important:** This source is suitable for synthetic test data only. Cardano Preprod anchoring requires a funded-wallet acceptance test. The app's cross-hospital consent workflow uses synthetic local-demo mode while live Midnight consent remains a separate deployment task.
 
 ## 1. Requirements
 
@@ -62,6 +62,8 @@ The local Keycloak realm is generated using the following usernames:
 
 These identities exist only for demonstration, and access to data is independently checked on the backend.
 
+Set `KEYCLOAK_REQUIRE_STAFF_TOTP=true` in the deployment environment to have newly invited hospital administrators and doctors set up an authenticator at their first sign-in. Existing staff can enroll through Keycloak Account settings.
+
 ## Register a hospital and exchange a record
 
 1. Sign in as Network Admin and submit **Register hospital** with an institutional registration number and administrator email. Review and approve the application, then select **Activate and invite**. Share the one-time link privately with the verified recipient.
@@ -71,6 +73,13 @@ These identities exist only for demonstration, and access to data is independent
 5. Enroll the same patient at the receiving hospital. Create a referral, share it from the Patient workspace, then accept and close it as a doctor at the destination. Referral sharing covers the coordination entry. Clinical payloads use the scoped medical-record request.
 6. In local synthetic consent mode, another authorized doctor can request and read matching records after the patient approves. Revoke the grant and confirm the next request is denied.
 7. Researchers can submit a proposal for a synthetic aggregate snapshot. A Network Admin approves it from **Pending research proposals**. Researchers can refresh and download the approved aggregates.
+
+## Verify a synthetic record on Cardano Preprod
+
+1. Apply the Core database migrations and run the API and preparation worker. Set `CARDANO_PROVIDER=koios` and `CARDANO_METADATA_API_BASE_URL=https://preprod.koios.rest/api/v1` in the API environment. The templates include these settings. The public Koios API works with `KOIOS_PREPROD_API_TOKEN` unset.
+2. Give the designated Keycloak operator the `network_admin` role and set `CARDANO_OPERATOR_SUBJECTS` to that user's ID (`sub`). Restart the API so it reads the updated environment.
+3. In the Doctor workspace, save a synthetic lab report. In **Network Admin → Cardano Preprod**, refresh the batch list, select **Sign and submit with Lace**, and approve the transaction with a funded Preprod wallet.
+4. After **Confirmed** appears, open the Preprod explorer link. Reopen the same report revision in the Doctor workspace and select **Verify integrity**. Look for **Verified**. [Operator setup, status definitions, and troubleshooting](../contracts/cardano/README.md)
 
 ## Upgrade an existing installation
 

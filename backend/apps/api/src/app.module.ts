@@ -11,6 +11,8 @@ import { CreateRecordController } from './modules/create-record.controller';
 import { CreateRecordService } from './modules/create-record.service';
 import { AdminController } from './modules/admin.controller';
 import { VerificationController } from './modules/verification.controller';
+import { CardanoController } from './modules/cardano.controller';
+import { CardanoService } from './modules/cardano.service';
 
 import {HospitalAdminController} from './modules/hospital-admin.controller';
 import {HospitalAdminService} from './modules/hospital-admin.service';
@@ -33,7 +35,7 @@ import { InvestigationsController } from './modules/investigations.controller';
 import { ResearchRequestsController } from './modules/research-requests.controller';
 @Module({
  imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]), DbModule],
- controllers: [HealthController, DirectoryController, AccessController, RecordsController, CreateRecordController,AdminController,VerificationController,HospitalAdminController,SecurityAuditController,ResearchController, HospitalRegistryController, AccountSetupController, PatientsController, HospitalOperationsController, ReferralsController, PatientExperienceController, InvestigationsController, ResearchRequestsController],
- providers: [AccessService, RecordsService, CreateRecordService,HospitalAdminService,SecurityAuditService,ResearchService, OnboardingService, KeycloakAdminService, PatientsService, RecordSourceService, ReferralsService],
+ controllers: [HealthController, DirectoryController, AccessController, RecordsController, CreateRecordController,AdminController,VerificationController,HospitalAdminController,SecurityAuditController,ResearchController, HospitalRegistryController, AccountSetupController, PatientsController, HospitalOperationsController, ReferralsController, PatientExperienceController, InvestigationsController, ResearchRequestsController, CardanoController],
+ providers: [AccessService, RecordsService, CreateRecordService,HospitalAdminService,SecurityAuditService,ResearchService, OnboardingService, KeycloakAdminService, PatientsService, RecordSourceService, ReferralsService, CardanoService],
 })
 export class AppModule {}

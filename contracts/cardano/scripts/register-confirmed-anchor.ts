@@ -5,31 +5,26 @@
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import { createPrismaClient } from '../../../backend/packages/database/src/client';
-import { verifyBlockfrostAnchor } from '../../../backend/packages/shared/src/cardano-verification';
+import { preprodClient, preprodConfig, readPreprodAnchor } from '../../../backend/packages/shared/src/cardano-verification';
 import { validateCompleteMerkleManifest, type InclusionProof } from '../../../backend/packages/shared/src/merkle';
-const [manifestFile,txHash]=process.argv.slice(2);
-const key=process.env.BLOCKFROST_PREPROD_PROJECT_ID;
-if (!manifestFile || !/^[a-f0-9]{64}$/i.test(txHash||'') || !key)
- throw new Error('Usage: register-confirmed-anchor.ts <private-batch-manifest.json> <confirmed-preprod-tx-hash> and set BLOCKFROST_PREPROD_PROJECT_ID');
+const [manifestFile,rawHash]=process.argv.slice(2);
+const txHash = rawHash?.toLowerCase();
+const provider = preprodConfig().provider;
+if (!manifestFile || !/^[a-f0-9]{64}$/.test(txHash||'') || !provider)
+ throw new Error('Usage: register-confirmed-anchor.ts <private-batch-manifest.json> <confirmed-preprod-tx-hash> with a configured Cardano Preprod provider');
 const manifest=JSON.parse(readFileSync(manifestFile,'utf8')) as {root:string;proofs:InclusionProof[]};
 if(!validateCompleteMerkleManifest(manifest)) throw new Error('Incomplete, mismatched or duplicate private batch manifest');
-async function onchain(path:string){
- const r=await fetch(`https://cardano-preprod.blockfrost.io/api/v0/txs/${txHash}${path}`,{
-  headers:{project_id:key!},signal:AbortSignal.timeout(10000),redirect:'error'});
- if(!r.ok)throw new Error(`Preprod transaction not confirmed or Blockfrost unavailable: HTTP ${r.status}`);
- return r.json();
-}
 async function run(){
- // Transaction metadata only available after inclusion; never trust unconfirmed tx hashes.
- await onchain('');
- const metadata=await onchain('/metadata');
- for(const p of manifest.proofs){
-  if(p.root!==manifest.root || !verifyBlockfrostAnchor(metadata,p,manifest.proofs.length))
-    throw new Error('On-chain metadata root or private inclusion proof mismatched');
- }
+ const result = await readPreprodAnchor(preprodClient(provider!), txHash!, manifest.root, manifest.proofs.length);
+ if (result.status !== 'CONFIRMED') throw new Error(`Preprod anchor check returned ${result.status}`);
  const db=createPrismaClient(process.env.DATABASE_URL||'');
  try {
   const updated=await db.$transaction(async tx=>{
+   await tx.cardanoBatch.upsert({where:{root:manifest.root},create:{root:manifest.root,recordCount:manifest.proofs.length},update:{}});
+   const [batch] = await tx.$queryRaw<Array<{txHash:string|null;inputRef:string|null;recordCount:number}>>`
+     SELECT "txHash", "inputRef", "recordCount" FROM "CardanoBatch" WHERE "root" = ${manifest.root} FOR UPDATE`;
+   if (batch.recordCount !== manifest.proofs.length || (batch.txHash && batch.txHash !== txHash) || (batch.inputRef && !batch.txHash))
+     throw new Error('This batch already has a different transaction or active draft');
    let count=0;
    for(const p of manifest.proofs){
     const record=await tx.medicalRecordIndex.findUnique({where:{integrityCommitment:p.commitment}});
@@ -42,9 +37,12 @@ async function run(){
     await tx.medicalRecordIndex.update({where:{id:record.id},data:{anchorStatus:'CONFIRMED'}});
     count++;
    }
+   const now = new Date();
+   await tx.cardanoBatch.update({where:{root:manifest.root},data:{txHash,status:'CONFIRMED',checkedAt:now,
+     submittedAt:now,confirmedAt:now,confirmationBlock:result.block,errorCode:null,inputRef:null,nextCheckAt:new Date(now.getTime()+3_600_000)}});
    return count;
   },{timeout:120000});
   console.log(`Recorded ${updated} confirmed Cardano Preprod anchors for tx ${txHash}`);
  }finally{await db.$disconnect();}
 }
-run().catch(error=>{console.error(error);process.exitCode=1;});
+run().catch(()=>{console.error('Unable to register the confirmed Preprod batch. Verify the provider, transaction and private manifest.');process.exitCode=1;});

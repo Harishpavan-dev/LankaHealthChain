@@ -60,6 +60,8 @@ export async function prepareAnchorBatch(database:AnchorDatabase,now=new Date())
     }
     if(!ready.length)return 0;
     const batch=makeMerkleBatch(ready.map(r=>r.integrityCommitment));
+    await tx.cardanoBatch.upsert({where:{root:batch.root},
+      create:{root:batch.root,recordCount:batch.proofs.length},update:{}});
     for(const item of ready){
       const proof=batch.proofs.find(p=>p.commitment===item.integrityCommitment);
       if(!proof)throw new Error('Commitment missing from complete batch');

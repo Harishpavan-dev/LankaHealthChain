@@ -12,8 +12,9 @@ flowchart LR
   Legacy --> LegDB[("Existing hospital PostgreSQL databases")]
   Worker["Cardano batch worker"] --> DB
   Worker --> Batches["Private Merkle batch artifacts"]
-  Batches --> Operator["Operator submission and verification"]
-  Operator --> Cardano["Cardano Preprod"]
+  Staff <-->|Unsigned transaction and wallet witness| Lace["Lace in operator browser"]
+  API -->|Signed transaction and evidence queries| Koios["Koios Preprod API"]
+  Koios <-->|Submission and chain data| Cardano["Cardano Preprod"]
 ```
 
 The NestJS modules share a Prisma client and transaction boundary. Hospitals registered through the API use the Core clinical store. The existing allowlisted adapters continue to serve legacy hospital data. Newly registered patient memberships and subsequent corrections use Core even when the originating hospital has a legacy adapter. Hospital activation and profile changes are data operations.
@@ -36,6 +37,7 @@ erDiagram
   DOCTOR o|--o{ MEDICAL_RECORD_INDEX : authors
   MEDICAL_RECORD_INDEX o|--o{ MEDICAL_RECORD_INDEX : versions
   MEDICAL_RECORD_INDEX ||--o{ RECORD_ANCHOR : anchors
+  CARDANO_BATCH o|..o{ RECORD_ANCHOR : groups
   DOCTOR ||--o{ ACCESS_REQUEST : requests
   PATIENT ||--o{ ACCESS_REQUEST : decides
   ACCESS_REQUEST ||--o| CONSENT : grants
@@ -57,6 +59,7 @@ erDiagram
 | `HospitalOperator`, `Doctor`, `Department` | Keycloak subject binds the login to a membership. Each doctor membership has a UUID and independent status, license review, and specialty. The subject can appear once per hospital. A composite foreign key restricts department assignments to the same hospital. |
 | `Patient`, `PatientIdentityMap` | One global patient UUID and optional Keycloak subject. The hospital membership is unique by patient and hospital and carries an opaque local FHIR reference. E.164 phone numbers are indexed contact data and can be shared. |
 | `MedicalRecordIndex` | Version 1's UUID is the stable clinical record ID. Later versions have distinct UUIDs and link to version 1. The hospital, FHIR resource ID, and version are unique together. A composite foreign key binds attributed doctors to the record's hospital. Legacy fixtures can have unknown authors. |
+| `CardanoBatch`, `RecordAnchor` | The Merkle root is the batch ID. `CardanoBatch` tracks the transaction hash, submission and confirmation state, and retry lease. `RecordAnchor` ties an exact revision to its batch and stores its private inclusion proof. |
 | `AccessRequest`, `Consent` | Requests bind doctor, patient, purpose, permitted resource types, and duration. An approval creates at most one consent, with hospital and doctor foreign keys and explicit expiry and revocation. |
 | `AccountInvitation` | Stores the SHA-256 digest of a random token, Keycloak subject, scope, expiry, and use or revocation time. Keycloak stores the credential. |
 | `AuditEvent`, `AdministrativeAuditEvent`, `OutboxEvent` | Audit history is append-only. Each record version and its Cardano job are committed in the same database transaction for Core writes. |
@@ -92,7 +95,7 @@ The Next.js workspaces cover Network Admin, Hospital Admin, Doctor, Patient, Sec
 
 | Capability | Current behavior | Live verification needed |
 | --- | --- | --- |
-| Cardano | Each revision has a randomized SHA-256 commitment. The worker batches commitments into Merkle roots. Operator tools accept an explicit submission flag, reuse the same signed transaction across retries and support Mesh/Blockfrost or a Cardano node as the transport. | Sign and submit from a funded operator wallet, wait for confirmation, register the anchor, and verify against Preprod. [Cardano Preprod](https://developers.cardano.org/docs/get-started/testnets-and-devnets/) |
+| Cardano | The worker builds Merkle batches from revision commitments. An allowlisted network admin signs the Mesh transaction with Lace. The API submits through Koios Preprod, retries the same signed bytes, and reconciles depth, metadata, and proofs before marking the batch confirmed. | Sign a synthetic batch with funded Lace, confirm the transaction on Preprod, then verify the exact revision in the Doctor portal. [Cardano operator guide](../../contracts/cardano/README.md) |
 | Midnight | The existing Compact prototype derives opaque grant keys from a private witness. The application runs scoped consent in synthetic local-demo mode, and production exchange fails closed. | Compile and deploy the contract, bind the patient-held witness and scope to the authenticated patient, and verify grant and revocation against finalized state before enabling exchange. [Midnight toolchain](https://docs.midnight.network/getting-started/installation) |
 
 Public Cardano metadata contains batch-level data. Record contents, patient identifiers, contacts, and record nonces stay off-chain. The Midnight prototype places opaque keys and grant state on the ledger. Witnesses stay on a trusted patient device in the proposed deployment.
