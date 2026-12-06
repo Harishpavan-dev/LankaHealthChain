@@ -1,0 +1,123 @@
+html.login-pf,
+body#keycloak-bg {
+  color-scheme: light;
+  background: #f4f7fd;
+  color: #15223a;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#keycloak-bg .pf-v5-c-login {
+  display: grid;
+  place-items: center;
+  min-block-size: 100vh;
+  min-block-size: 100svh;
+  padding: clamp(1rem, 5vw, 3rem);
+  background: radial-gradient(ellipse at 15% 0%, #e4ebff, transparent 60%);
+}
+
+#keycloak-bg .pf-v5-c-login__container {
+  display: grid;
+  grid-template-columns: minmax(12rem, .9fr) minmax(0, 1.25fr);
+  grid-template-areas: "brand form";
+  gap: 0;
+  inline-size: min(100%, 51rem);
+  margin: 0;
+  padding: 0;
+  border: 1px solid #dce3f1;
+  border-radius: 1.5rem;
+  background: #fff;
+  box-shadow: 0 24px 56px #15223a14;
+}
+
+#keycloak-bg #kc-header {
+  grid-area: brand;
+  display: grid;
+  align-items: center;
+  margin: 0;
+  padding: clamp(1.5rem, 4vw, 2.75rem);
+  border-radius: 1.45rem 0 0 1.45rem;
+  background: radial-gradient(ellipse at 110% 115%, #4563d4, transparent 72%), #162b68;
+}
+
+#keycloak-bg #kc-header-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  align-items: flex-start;
+  color: #fff;
+  font-size: clamp(1.25rem, 2.8vw, 2rem);
+  font-weight: 750;
+  letter-spacing: -.04em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-align: start;
+  text-transform: none;
+}
+
+#keycloak-bg #kc-header-wrapper::before {
+  content: "";
+  display: block;
+  inline-size: 3rem;
+  block-size: 3rem;
+  border-radius: .85rem .85rem .85rem .35rem;
+  background: linear-gradient(#284bc6, #284bc6) center / 1.3rem .22rem no-repeat,
+    linear-gradient(#284bc6, #284bc6) center / .22rem 1.3rem no-repeat, #fff;
+}
+
+#keycloak-bg .pf-v5-c-login__main {
+  grid-area: form;
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0 1.45rem 1.45rem 0;
+  background: #fff;
+  box-shadow: none;
+  color: #15223a;
+}
+
+#keycloak-bg .pf-v5-c-login__main-header,
+#keycloak-bg .pf-v5-c-login__main-body {
+  padding-inline: clamp(1.25rem, 4vw, 2.75rem);
+}
+
+#keycloak-bg #kc-page-title {
+  color: #15223a;
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
+
+#keycloak-bg .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BorderTopColor: #c6d2e6;
+  --pf-v5-c-form-control--BorderRightColor: #c6d2e6;
+  --pf-v5-c-form-control--BorderBottomColor: #a6b6d1;
+  --pf-v5-c-form-control--BorderLeftColor: #c6d2e6;
+  background-color: #f8faff;
+}
+
+#keycloak-bg .pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: #284bc6;
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: #203a9b;
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: #203a9b;
+  --pf-v5-c-button--m-primary--active--BackgroundColor: #203a9b;
+  min-block-size: 2.75rem;
+  border-radius: .65rem;
+  font-weight: 700;
+}
+
+#keycloak-bg :focus-visible {
+  outline: 2px solid #284bc6;
+  outline-offset: 3px;
+}
+
+@media (max-width: 44rem) {
+  #keycloak-bg .pf-v5-c-login__container {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "brand" "form";
+    max-inline-size: 28rem;
+  }
+
+  #keycloak-bg #kc-header { border-radius: 1.45rem 1.45rem 0 0; }
+  #keycloak-bg .pf-v5-c-login__main { border-radius: 0 0 1.45rem 1.45rem; }
+  #keycloak-bg #kc-header-wrapper { flex-direction: row; align-items: center; }
+  #keycloak-bg #kc-header-wrapper::before { flex: 0 0 3rem; }
+}

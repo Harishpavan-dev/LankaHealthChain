@@ -45,6 +45,7 @@ services:
     volumes:
       - keycloak_data:/opt/keycloak/data
       - ../../private/keycloak-import:/opt/keycloak/data/import:ro
+      - ../keycloak/themes/lankahealthchain:/opt/keycloak/themes/lankahealthchain:ro
 
   migrate:
     <<: *backend-image
@@ -196,6 +197,37 @@ services:
       hospital-jaffna:
         condition: service_healthy
       hospital-venus:
+        condition: service_healthy
+
+  cardano-signer:
+    <<: *backend-image
+    profiles: ['cardano-signer']
+    command: ['node', 'backend/apps/api/dist/cardano-signer.js']
+    user: '1000:1000'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    environment:
+      CARDANO_NETWORK: preprod
+      CARDANO_PROVIDER: koios
+      CARDANO_METADATA_API_BASE_URL: https://preprod.koios.rest/api/v1
+      KOIOS_PREPROD_API_TOKEN: ${KOIOS_PREPROD_API_TOKEN:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC issuer}
+      CARDANO_SIGNER_API_URL: ${WEB_BASE_URL:?Set frontend origin}/api/v1
+      CARDANO_SIGNER_CLIENT_ID: ${CARDANO_SIGNER_CLIENT_ID:-lhc-cardano-signer}
+      CARDANO_SIGNER_KEY_FILE: /run/cardano-signer/payment-key.pem
+      CARDANO_SIGNER_CLIENT_SECRET_FILE: /run/cardano-signer/keycloak-client.secret
+      CARDANO_SIGNER_MAX_FEE_LOVELACE: ${CARDANO_SIGNER_MAX_FEE_LOVELACE:-300000}
+      CARDANO_SIGNER_POLL_MS: ${CARDANO_SIGNER_POLL_MS:-30000}
+    volumes:
+      - type: bind
+        source: ${CARDANO_SIGNER_SECRET_DIR:-/etc/lankahealthchain/cardano-signer}
+        target: /run/cardano-signer
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      api:
         condition: service_healthy
 
   anchor-worker:

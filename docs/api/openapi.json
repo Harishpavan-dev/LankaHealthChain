@@ -1953,7 +1953,7 @@
         ],
         "operationId": "listCardanoBatches",
         "summary": "List Preprod anchor batches",
-        "x-required-role": "network_admin",
+        "x-required-role": "network_admin OR cardano_operator",
         "security": [
           {
             "bearerAuth": []
@@ -2023,7 +2023,7 @@
             "description": "Invalid bearer token"
           },
           "403": {
-            "description": "Network admin required"
+            "description": "Network admin or allowlisted Cardano signer required"
           }
         }
       }
@@ -2036,7 +2036,7 @@
         "operationId": "prepareCardanoBatch",
         "summary": "Build a Preprod transaction for Lace signing",
         "description": "A configured Keycloak operator subject is required. The funding input is checked on Preprod.",
-        "x-required-role": "network_admin",
+        "x-required-role": "network_admin OR cardano_operator",
         "security": [
           {
             "bearerAuth": []
@@ -2134,7 +2134,7 @@
         "operationId": "submitCardanoBatch",
         "summary": "Authorize submission of a Lace-signed Preprod transaction",
         "description": "Durably queues the exact signed bytes for submission and confirmation. The request does not establish confirmation.",
-        "x-required-role": "network_admin",
+        "x-required-role": "network_admin OR cardano_operator",
         "security": [
           {
             "bearerAuth": []

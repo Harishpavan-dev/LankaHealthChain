@@ -21,9 +21,9 @@
 | GET | `/audit/me` | Patient | Own access history |
 | GET | `/admin/summary` | Network admin | Aggregate counts only; no clinical payloads |
 | GET | `/admin/dependencies` | Network admin | Check readiness of the three isolated hospital APIs, with no internal URLs or clinical payloads |
-| GET | `/admin/cardano/batches` | Network admin | List batch roots, transaction hashes, and confirmation state |
-| POST | `/admin/cardano/batches/{root}/prepare` | Allowlisted network admin | Build and reserve an unsigned Preprod transaction for Lace |
-| POST | `/admin/cardano/batches/{root}/submit` | Allowlisted network admin | Accept the Lace witness and queue the signed Preprod transaction |
+| GET | `/admin/cardano/batches` | Network admin or allowlisted `cardano_operator` | List batch roots, transaction hashes, and confirmation state |
+| POST | `/admin/cardano/batches/{root}/prepare` | Allowlisted network admin or `cardano_operator` | Build and reserve an unsigned Preprod transaction |
+| POST | `/admin/cardano/batches/{root}/submit` | Allowlisted network admin or `cardano_operator` | Accept a wallet witness and queue the signed Preprod transaction |
 
 Demo `POST /records` body:
 
@@ -51,7 +51,7 @@ The server adds the source-hospital-local `Patient` reference and a unique resou
 - `GET /api/v1/health/ready` – Core database readiness; HTTP 503 if DB not ready.
 - `GET /api/v1/records/{id}/verification` checks on-chain depth, metadata and the exact revision's proof for the patient owner, record author, or a doctor with active scoped consent. When a transaction hash exists, the response includes a Preprod explorer link.
 - `GET /api/v1/admin/cardano/batches` returns `items`, `nextCursor`, `providerConfigured`, and `canSubmit`. Use the returned `nextCursor` as the `cursor` query value. Each batch ID is its Merkle root.
-- `POST /api/v1/admin/cardano/batches/{root}/prepare` accepts the Lace wallet's public UTxO descriptors. `POST /api/v1/admin/cardano/batches/{root}/submit` accepts the CIP-30 signature witness. Both writes require the allowlisted Keycloak operator subject and `network_admin` role. A batch can be `SUBMITTED` while `submittedAt` is still null. A non-null `submittedAt` means the provider acknowledged the transaction or the transaction was found on-chain.
+- `POST /api/v1/admin/cardano/batches/{root}/prepare` accepts public wallet UTxO descriptors. `POST /api/v1/admin/cardano/batches/{root}/submit` accepts the signature witness from Lace or the dedicated automated signer. Both writes require an allowlisted Keycloak subject with `network_admin` or `cardano_operator`. A batch can be `SUBMITTED` while `submittedAt` is still null. A non-null `submittedAt` means the provider acknowledged the transaction or the transaction was found on-chain.
 
 **Never interpret `LOCAL_COMMITMENT_ONLY` or `LOCAL_DEMO_NOT_MIDNIGHT` as completed public-blockchain proofs.**
 

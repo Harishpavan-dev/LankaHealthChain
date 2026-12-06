@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { cardanoAnchorMetadata, makeMerkleBatch } from '../../backend/packages/shared/src/merkle.ts';
@@ -50,6 +50,26 @@ test('Mesh builds a balanced metadata transaction and accepts only its exact Lac
   await assert.rejects(attachLaceWitness(draft.unsignedTx, wallet.witness(different.unsignedTx), wallet.paymentHash), /does not match/);
 });
 
+test('the automated Preprod signer signs only the expected batch and enforces the fee and expiry', { skip: !offline }, async () => {
+  const mesh = api('@meshsdk/core-cst');
+  const { loadSignerWallet, signAnchorDraft } = api('./dist/modules/cardano-signer-wallet.js');
+  const { attachLaceWitness, buildAnchorTransaction, walletInputs } = api('./dist/modules/cardano-transaction.js');
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const wallet = await loadSignerWallet(privateKey.export({ type: 'pkcs8', format: 'pem' }).toString());
+  const cbor = mesh.toTxUnspentOutput({ input: { txHash: 'a'.repeat(64), outputIndex: 0 },
+    output: { address: wallet.address, amount: [{ unit: 'lovelace', quantity: '10000000' }] } }).toCbor();
+  const [input] = walletInputs([cbor]);
+  const batch = { root: 'b'.repeat(64), recordCount: 1 };
+  const draft = buildAnchorTransaction(input, batch.root, batch.recordCount, slot + 300, protocol);
+  const sign = (change = {}, tip = slot, maxFee = 300_000n) => signAnchorDraft(wallet, [cbor], { ...batch, ...change }, draft, tip, protocol, maxFee);
+  const signed = await attachLaceWitness(draft.unsignedTx, sign(), wallet.paymentHash);
+  assert.equal(signed.transactionHash, draft.hash);
+  assert.throws(() => sign({ root: 'c'.repeat(64) }), /expected self-return/);
+  assert.throws(() => sign({ recordCount: 2 }), /expected self-return/);
+  assert.throws(() => sign({}, slot + 300), /validity window/);
+  assert.throws(() => sign({}, slot, 1n), /fee limit/);
+});
+
 test('Preprod lifecycle persists pending, submitted and confirmed states and retries the exact CBOR', { skip: !databaseUrl }, async () => {
   const url = new URL(databaseUrl);
   assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.pathname.startsWith('/cardano_'),
@@ -60,7 +80,7 @@ test('Preprod lifecycle persists pending, submitted and confirmed states and ret
   const { prepareAnchorBatch } = await import('../../backend/apps/worker/dist/anchor-engine.js');
   const wallet = await walletFixture();
   const tag = randomUUID();
-  const operator = { sub: tag, roles: ['network_admin'] };
+  const operator = { sub: tag, roles: ['cardano_operator'] };
   const priorFetch = globalThis.fetch;
   const config = {
     CARDANO_NETWORK: 'preprod', CARDANO_PROVIDER: 'koios', CARDANO_OPERATOR_SUBJECTS: tag,
@@ -112,6 +132,7 @@ test('Preprod lifecycle persists pending, submitted and confirmed states and ret
       return db.cardanoBatch.findUniqueOrThrow({ where: { root } });
     };
     await assert.rejects(service.prepare({ sub: 'other-admin', roles: ['network_admin'] }, root, [wallet.utxo]), error => error.getStatus() === 403);
+    await assert.rejects(service.list({ sub: 'other-signer', roles: ['cardano_operator'] }), error => error.getStatus() === 403);
     const listed = await service.list(operator);
     const pending = listed.items.find(item => item.root === root);
     assert.equal(pending.status, 'PENDING');

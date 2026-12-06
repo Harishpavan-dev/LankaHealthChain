@@ -26,6 +26,7 @@ for(const origin of origins){
   throw Error('Disposable demo accounts may only be configured for loopback origins');
 }
 const realm=JSON.parse(readFileSync(join(root,'infrastructure/keycloak/realm-config/lankahealthchain-realm.json'),'utf8'));
+realm.loginTheme='lankahealthchain-demo';
 const browser=realm.clients.find(c=>c.clientId==='lhc-web');
 if(!browser)throw Error('Missing lhc-web client');
 browser.redirectUris=origins.map(origin=>`${origin}/*`);
@@ -51,12 +52,31 @@ const accountVars={
  auditor:'LHC_DEMO_AUDITOR_PASSWORD',
  researcher:'LHC_DEMO_RESEARCHER_PASSWORD',
 };
+const demoDetailsDir=join(root,'private','keycloak-demo-details');
+mkdirSync(demoDetailsDir,{recursive:true,mode:0o700});
+const passwordFragment=join(demoDetailsDir,'passwords.ftl');
+const displayPasswords=env.LHC_SHOW_DEMO_PASSWORDS==='true';
+if(!displayPasswords)rmSync(passwordFragment,{force:true});
 for(const user of realm.users){
  const key=accountVars[user.username];if(!key)continue;
  const password=required(key);
  if(password.length<24)throw Error(`${key} is too short`);
  for(const credential of user.credentials||[]){
   if(credential.type==='password')credential.value=password;
+ }
+}
+if(displayPasswords){
+ const entries=Object.entries(accountVars).map(([username,key])=>{
+  // Encode each UTF-16 unit so credential values cannot become FreeMarker syntax.
+  const escaped=required(key).split('').map(char=>'\\x'+char.charCodeAt(0).toString(16).padStart(4,'0')).join('');
+  return `"${username}": "${escaped}"`;
+ });
+ const temp=join(demoDetailsDir,`.passwords-${randomUUID()}.tmp`);
+ try {
+  writeFileSync(temp,`<#assign demoPasswords = {${entries.join(', ')}}>\n`,{mode:0o600,flag:'wx'});
+  renameSync(temp,passwordFragment);
+ } finally {
+  rmSync(temp,{force:true});
  }
 }
 const target=join(root,'private','keycloak-import');

@@ -26,7 +26,7 @@ for(const name of readdirSync(new URL('backend/apps/api/src/modules/',base)).fil
  }
 }
 const operationIds=new Set();
-const ROLES=new Set(['public','authenticated','patient','verified-doctor','network_admin','verified-doctor + active scoped consent','owner patient OR scoped verified doctor','hospital_admin','security_auditor','researcher']);
+const ROLES=new Set(['public','authenticated','patient','verified-doctor','network_admin','network_admin OR cardano_operator','verified-doctor + active scoped consent','owner patient OR scoped verified doctor','hospital_admin','security_auditor','researcher']);
 let count=0;
 const securityNames=new Set(Object.keys(doc.components.securitySchemes));
 for(const [path,methods] of Object.entries(doc.paths)){

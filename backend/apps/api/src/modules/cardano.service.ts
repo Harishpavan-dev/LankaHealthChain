@@ -11,7 +11,6 @@ import type { InclusionProof } from '@lhc/shared/merkle';
 import { pageResult, parsePageLimit } from '@lhc/shared/pagination';
 import { CoreDbService } from '../database/db.service';
 import type { Principal } from '../security/jwt.guard';
-import { requireRole } from '../security/roles';
 import { attachLaceWitness, buildAnchorTransaction, walletInputs } from './cardano-transaction';
 
 const DRAFT_SLOTS = 600;
@@ -66,12 +65,13 @@ export class CardanoService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private requireOperator(principal: Principal) {
-    requireRole(principal, 'network_admin');
-    if (!this.config.operators.has(principal.sub)) throw new ForbiddenException('Cardano anchoring operator authorization required');
+    if (!this.config.operators.has(principal.sub) ||
+        !principal.roles.some(role => role === 'network_admin' || role === 'cardano_operator'))
+      throw new ForbiddenException('Cardano anchoring operator authorization required');
   }
 
   async list(principal: Principal, limitInput?: string, cursor?: string) {
-    requireRole(principal, 'network_admin');
+    if (!principal.roles.includes('network_admin')) this.requireOperator(principal);
     let limit: number;
     try { limit = parsePageLimit(limitInput); } catch { throw new BadRequestException('Invalid batch page limit'); }
     if (cursor !== undefined && !CARDANO_HASH.test(cursor)) throw new BadRequestException('Invalid batch cursor');

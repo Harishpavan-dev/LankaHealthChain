@@ -62,6 +62,8 @@ The local Keycloak realm is generated using the following usernames:
 
 These identities exist only for demonstration, and access to data is independently checked on the backend.
 
+On the local login page, expand **Demo login details** to see the six short usernames. To display their synthetic passwords on the loopback-only login page too, set `LHC_SHOW_DEMO_PASSWORDS=true` in the local `.env`, run `node scripts/setup-local.mjs --refresh-realm`, and use the local demo theme. The generated template stays under `private/keycloak-demo-details`. The deployment theme uses its own configuration and contains no demo password table.
+
 Set `KEYCLOAK_REQUIRE_STAFF_TOTP=true` in the deployment environment to have newly invited hospital administrators and doctors set up an authenticator at their first sign-in. Existing staff can enroll through Keycloak Account settings.
 
 ## Register a hospital and exchange a record
@@ -86,6 +88,8 @@ Set `KEYCLOAK_REQUIRE_STAFF_TOTP=true` in the deployment environment to have new
 Back up PostgreSQL and any existing Keycloak state. Run `node scripts/setup-local.mjs --refresh-realm` to generate fresh local import configuration using the existing environment. Apply the Core migrations through the updated Compose initialization job. Existing legacy databases keep their own migration histories.
 
 Keycloak startup import skips realms that already exist. In a persistent realm, create a confidential client matching `KEYCLOAK_PROVISIONER_CLIENT_ID` and `KEYCLOAK_PROVISIONER_CLIENT_SECRET`. Enable service accounts and disable interactive grants on that client. Assign `realm-management` client roles `manage-users` and `view-realm` to its service account, allow email sign-in, and disable duplicate emails. Configure the API with the appropriate Keycloak issuer, browser origin and secret. Compose now persists development Keycloak data in its named volume. If upgrading a container whose Keycloak data lived only in its writable layer, export that realm and users before recreating the container.
+
+The LankaHealthChain login theme is mounted by Compose. The local realm generator selects **lankahealthchain-demo** with a demo username list. Deployment uses **lankahealthchain**. For an existing realm, select its theme under **Realm settings → Themes** and set the realm display name to **LankaHealthChain** under **Realm settings → General**. [Theme files](../infrastructure/keycloak/themes)
 
 ## 5. Run quality checks
 

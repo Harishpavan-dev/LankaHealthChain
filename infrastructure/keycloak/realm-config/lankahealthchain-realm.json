@@ -1,5 +1,7 @@
 {
   "realm": "lankahealthchain",
+  "displayName": "LankaHealthChain",
+  "loginTheme": "lankahealthchain",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,

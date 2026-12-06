@@ -65,7 +65,7 @@ The Core API is a modular monolith. Register hospitals and staff from the role w
 
 | Technology | What it answers | Where it is used today |
 | --- | --- | --- |
-| ⛓️ **Cardano Preprod** | Does this exact record revision match a commitment included in a confirmed batch? | Doctor and Patient integrity screens, Network Admin batch signing, the PostgreSQL preparation worker, and Koios Preprod submission and verification. The funded-wallet acceptance test is pending. |
+| ⛓️ **Cardano Preprod** | Does this exact record revision match a commitment included in a confirmed batch? | Doctor and Patient integrity screens, the preparation worker, and Koios Preprod submission and verification. Both manual Lace signing and automatic signing produced confirmed transactions for synthetic records. |
 | 🌘 **Midnight** | Can a patient prove that a scoped consent grant is active? | The Compact contract prototype and local proof tests. The app's Doctor and Patient consent screens use PostgreSQL in `local-demo` mode. Testnet deployment, wallet integration, and API proof verification are pending. |
 
 ### ⛓️ Cardano Preprod · Record integrity
@@ -74,16 +74,18 @@ The Core API is a modular monolith. Register hospitals and staff from the role w
 flowchart LR
   Record["Doctor saves a revision"] --> Worker["Worker batches private commitments"]
   Worker --> Lace["Authorized admin signs with Lace"]
+  Worker --> Signer["Dedicated signer signs automatically"]
   Lace --> Koios["API submits via Koios Preprod"]
+  Signer --> Koios
   Koios --> Verify["Doctor or patient verifies the revision"]
 ```
 
 1. **🩺 Doctor saves or corrects a record.** The Core API computes a SHA-256 commitment from the FHIR revision and a private random nonce. It saves the record index and an outbox job in the same database transaction. For example, correcting a synthetic lab result from `120` to `125` creates a new revision with a separate commitment. Each revision keeps its own identity and proof. [Record creation and revision service](backend/apps/api/src/modules/create-record.service.ts)
 2. **🧮 The worker prepares the batch.** It combines queued commitments into a Merkle tree. The Merkle root is the batch ID, and each `RecordAnchor` stores the proof that connects its exact revision to that root. `CardanoBatch` tracks the root, record count, transaction hash, and submission and confirmation state. [Batch engine](backend/apps/worker/src/anchor-engine.ts) · [Prisma schema](backend/packages/database/prisma/schema.prisma)
-3. **🔑 Network Admin signs through Lace.** In `/admin`, open **Cardano Preprod → Refresh batches → Sign and submit with Lace**. The account needs the Keycloak `network_admin` role and its subject must be in `CARDANO_OPERATOR_SUBJECTS`. Mesh builds the transaction using Koios Preprod funding and fee data. Lace signs it locally. The API validates the witness, then sends the signed bytes to Koios. Retries reuse the same transaction. [Admin batch screen](frontend/src/components/cardano-batches.tsx) · [Transaction builder](backend/apps/api/src/modules/cardano-transaction.ts) · [Submission service](backend/apps/api/src/modules/cardano.service.ts)
+3. **🔑 An authorized wallet signs the batch.** Mesh builds the transaction using Koios Preprod funding and fee data. A Network Admin can sign with Lace from **Cardano Preprod → Sign and submit with Lace**. The dedicated signer can handle pending batches automatically. Both paths send a signature witness to the API, which validates it, saves the signed bytes, and submits them through Koios. On retry, the API reuses the same signed transaction. [Admin batch screen](frontend/src/components/cardano-batches.tsx) · [Transaction builder](backend/apps/api/src/modules/cardano-transaction.ts) · [Submission service](backend/apps/api/src/modules/cardano.service.ts)
 4. **🔍 Doctor or Patient verifies an exact revision.** The Doctor opens the saved record in **Your clinical records** and selects **Verify integrity**. The Patient can select **Verify Cardano** beside a record in their timeline. The API checks the authorized revision's commitment and Merkle proof against the confirmed on-chain batch. The explorer link opens the public Preprod transaction. [Doctor verification UI](frontend/src/components/cardano-integrity.tsx) · [Patient timeline](frontend/src/portal-pages/patient.tsx) · [Verification endpoint](backend/apps/api/src/modules/verification.controller.ts)
 
-**Public metadata.** Cardano label `1900` contains `v`, `alg`, `root`, and `count`. Reports, patient and doctor identities, record IDs, nonces, commitments, and inclusion proofs remain off-chain. Lace keeps the wallet private key. The signed transaction returns the funding amount to the same address after the test ADA fee. [Merkle and metadata format](backend/packages/shared/src/merkle.ts)
+**Public metadata.** Cardano label `1900` contains `v`, `alg`, `root`, and `count`. Reports, patient and doctor identities, record IDs, nonces, individual commitments, and inclusion proofs remain off-chain. The signed transaction returns the funding amount to the same address after the test ADA fee. [Merkle and metadata format](backend/packages/shared/src/merkle.ts)
 
 | Status in the app | What happened |
 | --- | --- |
@@ -93,7 +95,26 @@ flowchart LR
 | **Failed** | The batch shows a reason, such as an expired transaction or a metadata mismatch. An expired transaction can be prepared and signed again. |
 | **Verified** | A live check matched the exact saved revision's commitment and proof to the confirmed on-chain batch. The API returns `onchainVerified: true`. |
 
-**Run it.** Use `CARDANO_NETWORK=preprod`, `CARDANO_PROVIDER=koios`, and `CARDANO_METADATA_API_BASE_URL=https://preprod.koios.rest/api/v1`. Koios public access works with `KOIOS_PREPROD_API_TOKEN` unset. The operator uses a funded Lace Preprod wallet with at least one ADA-only output of 2 tADA. Follow the guide to apply the Core migration and verify the first synthetic batch. [Cardano operator guide](contracts/cardano/README.md)
+#### ⚙️ Automatic batch signing
+
+1. **Fund the project wallet.** Send test ADA to the dedicated Preprod address. The signer needs an ADA-only output worth at least 2 tADA to build a transaction. The operator's personal Lace wallet remains available for manual signing.
+2. **Scope the service account.** The signer authenticates with a confidential Keycloak client. Its `cardano_operator` role and allowlisted subject grant access to the Cardano batch endpoints. Private key material belongs to the signer process, outside source control. [Signer process](backend/apps/api/src/cardano-signer.ts)
+3. **Validate before signing.** The signer rebuilds the expected transaction from the project's funding input, batch root, record count, and validity window. It signs only if the draft matches exactly, returns change to the project wallet, and stays within the configured fee ceiling. [Draft validation](backend/apps/api/src/modules/cardano-signer-wallet.ts)
+4. **Confirm through the existing API.** Koios indexes the submission. The API checks the depth, metadata, and Merkle proofs before updating the batch to **Confirmed**. Doctors and patients use the existing verification screens.
+
+Use `CARDANO_NETWORK=preprod` and `CARDANO_PROVIDER=koios`. The public Koios API works with `KOIOS_PREPROD_API_TOKEN` unset. The native signer runs separately from the API and worker. [Manual wallet setup](contracts/cardano/README.md#configure-an-operator) · [Automatic signer setup](contracts/cardano/README.md#automatic-preprod-signing)
+
+#### ✅ Live Preprod test results
+
+The following checks completed on **6 December 2026** using the local app and synthetic records.
+
+| Test | Observed result | Evidence |
+| --- | --- | --- |
+| Manual Lace signing | Koios confirmed one synthetic Encounter batch. The authenticated Doctor verification API returned `onchainVerified: true` for that exact revision. | [Manual Preprod transaction](https://preprod.cardanoscan.io/transaction/7b033f135736bb743855ec1fe77eeeacc6639c72ce1f1d68e35e58087e82ee9f?tab=metadata) |
+| Project wallet funding | The faucet transferred 10,000 tADA to the dedicated signer wallet. Koios reported the funding output. | [Preprod funding transaction](https://preprod.cardanoscan.io/transaction/400f67952af7944ec1faaded6621eb2ed73ab88bec6073dc20f3151135bf6b45) |
+| Automatic signing and submission | The Keycloak service account authorized the batch. The dedicated wallet signed without a Lace prompt. The API recorded **Confirmed**, and all **four** stored revision proofs matched the on-chain Merkle root. | [Automatic Preprod transaction](https://preprod.cardanoscan.io/transaction/5c076270add6c97cd105408b3c76d05789519d118ecd51afbe76487df8339f5d?tab=metadata) |
+
+These results cover the local app and Cardano Preprod. The target deployment still needs its own funded-wallet acceptance test and managed signing-key setup. [Deployment checklist](docs/testing/deployment-checklist.md)
 
 ### 🌘 Midnight · Scoped consent
 
@@ -117,11 +138,11 @@ The Ledger 9 Compact prototype derives a pseudorandom grant key from a patient-h
 
 The local build produced proving and verification material for all three circuits. The local proof server generated grant, verification, and revocation proofs for synthetic inputs. The landing page illustrates both blockchain workflows, including a browser Merkle demonstration and a consent simulation. [Midnight build and proof guide](contracts/midnight/README.md) · [Browser Merkle exhibit](frontend/src/components/landing/merkle-explorer.tsx) · [Local consent simulation](frontend/src/components/landing/interactive-exhibits.tsx) · [Verification checklist](docs/testing/deployment-checklist.md)
 
-#### 📋 Live testnet evidence still required
+#### 📋 Deployment verification status
 
 | Technology | Checks completed | Remaining acceptance test |
 | --- | --- | --- |
-| ⛓️ Cardano | Local Mesh, signature, PostgreSQL, retry, confirmation-depth, and Merkle proof tests. Live Koios reads for the funding output, fees, and indexed transaction evidence. | Approve a synthetic batch with funded Lace, capture the confirmed Preprod transaction hash, then verify the report revision in the Doctor portal. |
+| ⛓️ Cardano | Local protocol tests and live Preprod confirmation for both manual Lace and automatic signing. | Repeat the funded-wallet and revision verification checks on the target deployment. |
 | 🌘 Midnight | Compact compilation, local contract simulation, and loopback proof generation. | Deploy the Compact contract to testnet, connect the patient wallet, and bind proof verification and current revocation state to each authenticated consent-dependent read. |
 
 See the [deployment acceptance checklist](docs/testing/deployment-checklist.md) for the verification record and the steps required to complete both testnet workflows.

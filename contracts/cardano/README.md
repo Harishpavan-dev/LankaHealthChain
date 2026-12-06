@@ -43,11 +43,50 @@ If the batch is missing, check that the preparation worker is running. If the si
 
 ## Verification coverage
 
-Local checks exercised Mesh serialization, signature validation, PostgreSQL persistence, submission retries, confirmation depth, expiry, and record-proof verification. Live Koios reads checked an unspent funding output, current fees, and indexed transaction evidence. A funded Lace signature followed by a live submission and confirmation remains the acceptance test.
+Local checks exercised Mesh serialization, signature validation, PostgreSQL persistence, submission retries, confirmation depth, expiry, and record-proof verification. The 6 December 2026 funded Lace test confirmed a synthetic Encounter batch on Preprod. The authenticated Doctor verification API returned `onchainVerified: true` for its exact revision. [Live test evidence](../../docs/testing/deployment-checklist.md)
 
 The same lifecycle can be tested offline with production Mesh serialization and disposable PostgreSQL. Build the shared package, database, API and worker TypeScript packages, then run `node --test tests/integration/cardano-lace.test.mjs` with `LHC_CARDANO_LOCAL_TESTS=YES` and `LHC_CARDANO_DB_TEST_URL` pointing to a migrated, disposable loopback database named `cardano_*`. The test simulates provider responses to cover retries, expiry and confirmation depth.
 
 For a read-only live check after signing, load the API configuration in your terminal and set `LHC_CARDANO_LIVE_TX_HASH`, `LHC_CARDANO_LIVE_ROOT` and `LHC_CARDANO_LIVE_COUNT` from the confirmed batch. Run the same test file. Creating the transaction requires funded Lace. Checking a previously confirmed transaction needs the batch values and access to the Preprod provider.
+
+## Automatic Preprod signing
+
+Run the signer as a separate process. It uses a dedicated Cardano payment key and a confidential Keycloak service account to claim drafts through the existing API. It rebuilds the expected Merkle metadata transaction from the wallet's Preprod input and checks the exact CBOR, validity window, and fee ceiling before signing. The existing API submits and reconciles the signed transaction. The signer does not need a desktop browser session.
+
+1. In Keycloak, create a confidential client with **Service accounts** enabled. Disable interactive and direct access grants. Limit the service account and client role scope to the `cardano_operator` realm role. Add the API audience to its access token and add the service account user's subject to the API's `CARDANO_OPERATOR_SUBJECTS`. Restart the API to reload the allowlist and updated code.
+2. Give only the signer process access to the directory containing the private payment key and Keycloak client secret. On Unix use private files with mode `0600` and a private parent directory. On Windows restrict access with file and directory ACLs. Use a dedicated low-balance wallet and a managed key store for a production deployment.
+3. Set these variables for the signer process. Load the same Preprod provider configuration used by the API.
+
+```dotenv
+CARDANO_NETWORK=preprod
+CARDANO_PROVIDER=koios
+OIDC_ISSUER=http://localhost:8080/realms/lankahealthchain
+CARDANO_SIGNER_API_URL=http://localhost:4400/api/v1
+CARDANO_SIGNER_CLIENT_ID=lhc-cardano-signer
+CARDANO_SIGNER_CLIENT_SECRET_FILE=/absolute/private/path/keycloak-client.secret
+CARDANO_SIGNER_KEY_FILE=/absolute/private/path/payment-key.pem
+CARDANO_SIGNER_MAX_FEE_LOVELACE=300000
+CARDANO_SIGNER_POLL_MS=30000
+```
+
+4. From the repository root, build the API package and initialize the signer wallet once. The command refuses to overwrite an existing key. Fund the returned Preprod address with an ADA-only output of at least 2 tADA. Then start the signer.
+
+```bash
+pnpm --filter @lhc/api build
+pnpm --filter @lhc/api cardano:signer --init-wallet
+pnpm --filter @lhc/api cardano:signer
+```
+
+The signer works through pending batches and retries expired transactions with fresh drafts. Database reservations prevent competing operators from reusing the same funding input. For a one-cycle check, run `pnpm --filter @lhc/api cardano:signer --once`. The existing [funded-wallet verification steps](#run-a-funded-wallet-smoke-test) describe how to confirm the resulting transaction and exact record proof in the portal.
+
+## EC2 demo automation
+
+The EC2 Compose file has an opt-in `cardano-signer` service that reuses the API image built by CI/CD. Keep the deployment on Cardano Preprod and use the HTTPS site origin for the signer API and Keycloak issuer.
+
+1. Create a dedicated confidential signer client in the **EC2** Keycloak realm. Grant its service account `cardano_operator`, configure the API audience, and allowlist its own subject in the server's private `.env.ec2`.
+2. Provision `payment-key.pem` and `keycloak-client.secret` in a private directory outside the repository, such as `/etc/lankahealthchain/cardano-signer`. Use the EC2 client's secret. If reusing a funded Preprod project wallet, stop the laptop signer before activating the EC2 signer. Transfer only the dedicated project payment key over a verified private channel or provision it through your secret manager. Give the signer UID `1000` read access and use owner-only file permissions.
+3. Set `CARDANO_NETWORK=preprod`, `CARDANO_PROVIDER=koios`, `CARDANO_METADATA_API_BASE_URL=https://preprod.koios.rest/api/v1`, and the `CARDANO_SIGNER_*` settings in `.env.ec2`. Enable `COMPOSE_PROFILES=cardano-signer` after the private files are in place. The existing deployment workflow will then start the signer along with the API and preparation worker.
+4. Check the signer service logs, save a synthetic record, and verify the batch transaction on Preprod. Use the exact record's verification endpoint to test its Merkle proof from the deployed app.
 
 ## Existing CLI workflow
 

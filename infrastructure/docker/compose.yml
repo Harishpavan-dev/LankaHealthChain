@@ -32,6 +32,9 @@ services:
     volumes:
       - keycloak-data:/opt/keycloak/data
       - ../../private/keycloak-import:/opt/keycloak/data/import:ro
+      - ../keycloak/themes/lankahealthchain:/opt/keycloak/themes/lankahealthchain:ro
+      - ../keycloak/themes/lankahealthchain-demo:/opt/keycloak/themes/lankahealthchain-demo:ro
+      - ../../private/keycloak-demo-details:/opt/keycloak/themes/lankahealthchain-demo/login/local-demo:ro
 
   midnight-proof-server:
     image: midnightntwrk/proof-server:9.0.2

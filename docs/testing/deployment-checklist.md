@@ -20,8 +20,8 @@
 - [x] Compiled API refuses `CONSENT_MODE=local-demo` in production
 - [x] Local Cardano tests cover Mesh serialization, Lace-format signature validation, PostgreSQL persistence, same-transaction retries, confirmation depth, expiry, and exact-revision proofs.
 - [x] Live Koios Preprod reads confirm a spendable output and current fees, and can retrieve indexed transaction evidence. An unsigned Mesh transaction was built using the observed funding and fee data.
-- [ ] Approve a synthetic batch in funded Lace, confirm its Koios Preprod submission, and capture the transaction hash, batch root, and count from the confirmed batch.
-- [ ] Open the transaction in the Preprod explorer and match metadata label `1900` to the batch. Verify the exact saved revision in the Doctor portal and record the **Verified** result. [Funded-wallet procedure](../../contracts/cardano/README.md#run-a-funded-wallet-smoke-test)
+- [x] On 6 December 2026, a funded Lace wallet signed a synthetic batch. Koios confirmed [the Preprod transaction](https://preprod.cardanoscan.io/transaction/7b033f135736bb743855ec1fe77eeeacc6639c72ce1f1d68e35e58087e82ee9f?tab=metadata) in block `5495905`.
+- [x] Indexed label `1900` matched batch root `6a40ab657d75f036cda62405e9a1264ea58ac1f5bd6fed7bd8ad808cc76488e7` and count `1`. The authenticated Doctor verification API returned `cardanoStatus: CONFIRMED` and `onchainVerified: true` for the synthetic Encounter revision. [Funded-wallet procedure](../../contracts/cardano/README.md#run-a-funded-wallet-smoke-test)
 - [x] Compact 0.36.1 generates prover and verifier keys for all three consent circuits. Local simulation covers grant, wrong scope, wrong witness, duplicate grant and revocation.
 - [x] Proof server 9.0.2 generates proofs for synthetic grant, verification and revocation on loopback.
 - [ ] Deploy the Midnight Ledger 9 contract and confirm lifecycle transactions on testnet with a wallet

@@ -494,7 +494,7 @@
           ]
         },
         "url": "{{baseUrl}}/api/v1/admin/cardano/batches",
-        "description": "List Preprod anchor batches. Required role: network_admin. Local synthetic-data demo only."
+        "description": "List Preprod anchor batches. Required role: network_admin OR cardano_operator. Local synthetic-data demo only."
       }
     },
     {
@@ -518,7 +518,7 @@
           ]
         },
         "url": "{{baseUrl}}/api/v1/admin/cardano/batches/{{cardanoRoot}}/prepare",
-        "description": "Build a Preprod transaction for Lace signing. Required role: network_admin. Local synthetic-data demo only.",
+        "description": "Build a Preprod transaction for Lace signing. Required role: network_admin OR cardano_operator. Local synthetic-data demo only.",
         "body": {
           "mode": "raw",
           "raw": "{\n  \"utxos\": [\n    \"{{laceFundingUtxo}}\"\n  ]\n}",
@@ -551,7 +551,7 @@
           ]
         },
         "url": "{{baseUrl}}/api/v1/admin/cardano/batches/{{cardanoRoot}}/submit",
-        "description": "Authorize submission of a Lace-signed Preprod transaction. Required role: network_admin. Local synthetic-data demo only.",
+        "description": "Authorize submission of a Lace-signed Preprod transaction. Required role: network_admin OR cardano_operator. Local synthetic-data demo only.",
         "body": {
           "mode": "raw",
           "raw": "{\n  \"witness\": \"{{laceWitness}}\"\n}",
