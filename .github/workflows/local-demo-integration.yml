@@ -77,6 +77,15 @@ jobs:
         env:
           LHC_ACCEPT_SYNTHETIC_WRITE: 'YES'
         run: node --env-file=.env --test tests/integration/hospital-workflows.test.mjs
+      - name: Reset synthetic API rate limits before browser journeys
+        env:
+          LHC_HEALTH_ATTEMPTS: '60'
+        run: |
+          # The HTTP suite uses the full account setup quota for the runner's IP.
+          docker compose --env-file .env \
+            -f infrastructure/docker/compose.yml \
+            -f infrastructure/docker/compose.app.yml restart api
+          node --env-file=.env scripts/qa/live-smoke.mjs
       - name: Verify six responsive role workspaces and the hospital invitation journey
         env:
           LHC_ACCEPT_SYNTHETIC_WRITE: 'YES'

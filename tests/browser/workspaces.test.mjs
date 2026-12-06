@@ -159,6 +159,13 @@ test('network approval issues a setup link redeemed by a hospital administrator'
     await operator.fill('input[name=password]', credential);
     await operator.fill('input[name=confirm]', credential);
     await operator.click('button', 'Set password');
+    const redemption = await eventually(() => operator.evaluate(`(() => {
+      const alert = document.querySelector('[role="alert"]');
+      if (alert?.textContent.trim()) return { error: alert.textContent.trim() };
+      const workspace = document.querySelector('a[href="/hospital-admin"]');
+      return workspace?.textContent.trim() === 'Continue to sign in' ? { ready: true } : null;
+    })()`), 'Account setup did not finish');
+    assert.ok(redemption.ready, 'Account setup failed: ' + redemption.error);
     await operator.click('a', 'Continue to sign in');
     await signIn(operator, email, credential);
     await eventually(() => operator.evaluate(`[...document.querySelectorAll('#hospital-select option')]
