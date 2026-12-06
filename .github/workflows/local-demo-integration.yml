@@ -15,7 +15,10 @@ jobs:
         with:
           node-version: '22.22.3'
       - name: Generate disposable local-only secrets
-        run: node scripts/setup-local.mjs
+        run: |
+          node scripts/setup-local.mjs
+          # The Keycloak image runs as UID 1000. Keep the generated files owner-only.
+          sudo chown -R 1000:0 private/keycloak-import private/keycloak-demo-details
       - name: Build and start independent databases, API, Keycloak and portals
         run: |
           docker compose --env-file .env \
