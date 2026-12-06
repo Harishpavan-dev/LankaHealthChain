@@ -42,6 +42,7 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_HOSTNAME: ${NEXT_PUBLIC_OIDC_URL:?Set public OIDC URL}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+      LHC_KEYCLOAK_REALM: ${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}
     volumes:
       - keycloak_data:/opt/keycloak/data
       - ../../private/keycloak-import:/opt/keycloak/data/import:ro
@@ -156,6 +157,7 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC issuer}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-lhc-api}
       KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/auth/realms/${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}
+      LHC_BROWSER_OIDC_CLIENT_ID: ${NEXT_PUBLIC_OIDC_CLIENT_ID:-lhc-web}
       KEYCLOAK_PROVISIONER_CLIENT_ID: ${KEYCLOAK_PROVISIONER_CLIENT_ID:-lhc-provisioner}
       KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?Set provisioner secret}
       KEYCLOAK_REQUIRE_STAFF_TOTP: ${KEYCLOAK_REQUIRE_STAFF_TOTP:-false}

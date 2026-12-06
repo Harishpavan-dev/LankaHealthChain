@@ -69,6 +69,9 @@ In your GitHub repository go to **Settings -> Secrets and variables -> Actions**
 Once added, every push to `main` triggers `.github/workflows/deploy-ec2.yml`:
 1. `verify` runs config audit, unit tests, protocol tests, syntax checks, docs checks, build, and typecheck.
 2. `deploy` connects via SSH to Ubuntu EC2 and executes `bash /opt/lankahealthchain/scripts/deploy/ec2-deploy.sh`.
+3. The deploy job checks Keycloak discovery, applies the `lankahealthchain` login theme and display name to the existing realm, and verifies the browser client can render the branded sign-in form for the admin portal redirect. Keycloak skips startup imports for realms that already exist. This step uses the current master-realm administrator configured in EC2's private `.env.ec2`. Existing accounts and passwords are preserved.
+
+To verify the live login, open a portal on the public HTTPS URL and choose **Sign in with Keycloak**. The branded LankaHealthChain form should appear. Use an account provisioned in the EC2 realm. The setup script generates separate EC2 demo passwords during initial setup when demo users are enabled. Keep them on the server and share only the intended demo account with authorized testers.
 
 ## 5. Useful Operations on EC2
 

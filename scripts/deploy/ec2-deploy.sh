@@ -112,6 +112,48 @@ for attempt in $(seq 1 20); do
   sleep 2
 done
 
+echo "==> Verifying Keycloak realm discovery..."
+for attempt in $(seq 1 30); do
+  if compose exec -T api node -e '
+    fetch(`${process.env.KEYCLOAK_INTERNAL_ISSUER}/.well-known/openid-configuration`, {
+      signal: AbortSignal.timeout(3000),
+    }).then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1));
+  '; then
+    break
+  fi
+  if [ "$attempt" -eq 30 ]; then
+    echo "ERROR: Keycloak realm discovery failed. Check the keycloak container logs." >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+echo "==> Applying login theme to the existing Keycloak realm..."
+compose exec -T keycloak bash -s < scripts/deploy/reconcile-keycloak-theme.sh
+
+echo "==> Verifying the themed Keycloak sign-in form..."
+if ! compose exec -T api node --input-type=module -e '
+  import { createHash, randomBytes } from "node:crypto";
+
+  const url = new URL(`${process.env.KEYCLOAK_INTERNAL_ISSUER}/protocol/openid-connect/auth`);
+  const challenge = createHash("sha256").update(randomBytes(32).toString("base64url")).digest("base64url");
+  url.search = new URLSearchParams({
+    client_id: process.env.LHC_BROWSER_OIDC_CLIENT_ID,
+    redirect_uri: new URL("/admin", process.env.WEB_BASE_URL).href,
+    response_type: "code",
+    scope: "openid",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  });
+  const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(8000) });
+  const page = await response.text();
+  process.exitCode = response.ok && page.includes("/login/lankahealthchain/css/lankahealthchain.css")
+    && page.includes("/login-actions/authenticate") ? 0 : 1;
+'; then
+  echo "ERROR: Keycloak did not render the branded browser sign-in form. Check the theme and browser client redirect URI settings." >&2
+  exit 1
+fi
+
 echo "==> Pruning unused Docker images and old build cache..."
 docker image prune -f
 docker builder prune -f --filter "until=24h" >/dev/null 2>&1 || true
