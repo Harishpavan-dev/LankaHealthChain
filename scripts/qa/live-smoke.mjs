@@ -22,10 +22,14 @@ for (const [label, endpoint] of checks) {
     try {
       const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(3000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      if(label === 'Next.js homepage'){
-        const html=await response.text();
-        if(!html.includes('LankaHealthChain') || !html.includes('Connected healthcare')) throw new Error('Next.js landing page not ready');
-        ok=true; break;
+      if (label === 'Next.js homepage') {
+        const html = await response.text();
+        const portalLinks = html.match(/<nav\b[^>]*\sid="portal-sign-ins"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+        if (!html.includes('<title>LankaHealthChain') || !portalLinks?.includes('href="/patient"')) {
+          throw new Error('LankaHealthChain landing page or patient portal link missing');
+        }
+        ok = true;
+        break;
       }
       const payload = await response.json();
       if (!payload || typeof payload !== 'object') throw new Error('Unexpected JSON');
