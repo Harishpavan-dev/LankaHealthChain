@@ -5,7 +5,7 @@
     <#assign publicDemo = (properties.demoConsentMode!"") == "local-demo"
       && (properties.demoResearchMode!"") == "synthetic-demo" && demoPassword?matches("[A-Za-z0-9._!~-]{12,64}")>
     <#assign demoUsers = {"patient": "Patient", "doctor": "Doctor", "admin": "Network Admin", "hospital": "Hospital Admin", "auditor": "Security Auditor", "researcher": "Researcher"}>
-    <details class="lhc-demo-accounts">
+    <details class="lhc-demo-accounts"<#if publicDemo> open data-lhc-public-demo</#if>>
       <summary>Demo login details</summary>
       <#if !publicDemo><p>Use the password issued for this deployment with the username for your portal.</p></#if>
       <table aria-label="Demo login details">
@@ -17,5 +17,6 @@
         </tbody>
       </table>
     </details>
+    <#if publicDemo><script src="${url.resourcesPath}/js/demo-accounts.js" defer></script></#if>
   </#if>
 </#macro>

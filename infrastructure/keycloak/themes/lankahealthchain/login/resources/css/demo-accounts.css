@@ -13,6 +13,7 @@
 }
 
 .lhc-demo-accounts summary { cursor: pointer; font-weight: 700; }
+.lhc-demo-accounts[data-lhc-public-demo] { margin-block-end: 1rem; }
 .lhc-demo-accounts table { width: 100%; table-layout: fixed; margin: .65rem 0 0; text-align: left; }
 .lhc-demo-accounts th, .lhc-demo-accounts td { padding: .35rem .3rem; vertical-align: top; overflow-wrap: anywhere; }
 .lhc-demo-accounts tbody tr { border-block-start: 1px solid #dce3f1; }
