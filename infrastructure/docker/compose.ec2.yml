@@ -43,6 +43,11 @@ services:
       KC_HOSTNAME: ${NEXT_PUBLIC_OIDC_URL:?Set public OIDC URL}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
       LHC_KEYCLOAK_REALM: ${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}
+      LHC_SHOW_DEMO_USERNAMES: ${EC2_ENABLE_DEMO_USERS:-false}
+      LHC_DEMO_CONSENT_MODE: ${CONSENT_MODE:-}
+      LHC_DEMO_RESEARCH_MODE: ${RESEARCH_MODE:-}
+      LHC_PUBLIC_DEMO_PASSWORD: ${EC2_PUBLIC_DEMO_PASSWORD:-}
+      LHC_CARDANO_OPERATOR_SUBJECTS: ${CARDANO_OPERATOR_SUBJECTS:-}
     volumes:
       - keycloak_data:/opt/keycloak/data
       - ../../private/keycloak-import:/opt/keycloak/data/import:ro

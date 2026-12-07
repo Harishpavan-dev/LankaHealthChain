@@ -34,6 +34,10 @@ compose() {
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
 }
 
+echo "==> Checking Keycloak and public demo configuration..."
+compose run --rm --no-deps -T --entrypoint bash keycloak -s -- --check-config \
+  < scripts/deploy/reconcile-keycloak-theme.sh
+
 echo "==> Ensuring PostgreSQL container is running and healthy..."
 compose up -d postgres
 

@@ -71,7 +71,13 @@ Once added, every push to `main` triggers `.github/workflows/deploy-ec2.yml`:
 2. `deploy` connects via SSH to Ubuntu EC2 and executes `bash /opt/lankahealthchain/scripts/deploy/ec2-deploy.sh`.
 3. The deploy job checks Keycloak discovery, applies the `lankahealthchain` login theme and display name to the existing realm, and verifies the browser client can render the branded sign-in form for the admin portal redirect. Keycloak skips startup imports for realms that already exist. This step uses the current master-realm administrator configured in EC2's private `.env.ec2`. Existing accounts and passwords are preserved.
 
-To verify the live login, open a portal on the public HTTPS URL and choose **Sign in with Keycloak**. The branded LankaHealthChain form should appear. Use an account provisioned in the EC2 realm. The setup script generates separate EC2 demo passwords during initial setup when demo users are enabled. Keep them on the server and share only the intended demo account with authorized testers.
+To verify the live login, open a portal on the public HTTPS URL and choose **Sign in with Keycloak**. The branded LankaHealthChain form should appear. When `EC2_ENABLE_DEMO_USERS=true` in the server's private `.env.ec2`, expand **Demo login details** to see the short demo usernames. This setting also controls which users are included in a fresh realm import. It does not create or reset users in an existing realm.
+
+On an EC2 instance holding only synthetic data, set `EC2_PUBLIC_DEMO_PASSWORD` in `.env.ec2` to a shared password chosen for public display. Use 12–64 characters from letters, digits, and `._!~-`. Keep `EC2_ENABLE_DEMO_USERS=true`, `CONSENT_MODE=local-demo`, and `RESEARCH_MODE=synthetic-demo`. On deployment, Keycloak checks the six existing seeded accounts, sets the shared password where needed, and verifies each account can use it. Anyone visiting the demo can use the listed roles, including demo Network Admin. To withdraw shared access, clear the setting, redeploy, and rotate the six demo passwords in Keycloak.
+
+With shared access disabled, initial setup uses the separate `LHC_DEMO_*_PASSWORD` values in `.env.ec2`. A Keycloak administrator can check or reset an existing account under **lankahealthchain → Users → select the demo account → Credentials**. Use the `master` realm administrator credential only for Keycloak administration.
+
+For the Cardano demo, the shared Doctor and Network Admin logins can view integrity evidence and batch status. Keep `CARDANO_NETWORK=preprod` and use the dedicated Cardano signer with `COMPOSE_PROFILES=cardano-signer` for automatic submissions. Configure the signer's Keycloak subject in `CARDANO_OPERATOR_SUBJECTS` and keep its credential files on EC2. Public demo credentials are incompatible with granting a shared account direct signing privileges. [Cardano signer setup](../../contracts/cardano/README.md#automatic-preprod-signing)
 
 ## 5. Useful Operations on EC2
 
