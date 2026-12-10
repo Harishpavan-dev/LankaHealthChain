@@ -19,6 +19,7 @@
     "db:seed": "pnpm --filter @lhc/database db:seed && pnpm --filter @lhc/hospital-database db:seed:all",
     "format": "prettier --write \"**/*.{ts,tsx,json,md,yaml,yml}\"",
     "setup:local": "node scripts/setup-local.mjs",
+    "start:demo": "node scripts/start-demo.mjs",
     "test:protocol": "node --experimental-strip-types --test tests/integration/*.test.mjs",
     "anchors:prepare": "pnpm --filter @lhc/worker prepare:anchors",
     "check:syntax": "node scripts/qa/syntax-check.cjs",

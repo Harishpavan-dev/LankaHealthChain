@@ -9,7 +9,31 @@
 - Free local ports 3000 (API), 3001 (Next.js), 8080 (Keycloak) and the configured `POSTGRES_HOST_PORT` in `.env`.
 - Initial internet access to download npm packages and container images.
 
-## 2. Quick start (Linux, macOS, Windows WSL2)
+## 2. Quick start (Windows, macOS, Linux)
+
+With **Node.js 22.22.3+** and **Docker Desktop / Docker Engine** running, launch everything with one command:
+
+```bash
+node scripts/start-demo.mjs
+# Or stop with: node scripts/start-demo.mjs --stop
+```
+
+This creates a private `.env` with random local credentials, prepares the Keycloak demo realm, builds and starts the Docker services, then prints the local URLs. Demo passwords are written to `.env`; keep that file private. The first run needs internet access and may take several minutes while Docker downloads images and builds the app. Docker Compose keeps database data in named volumes when you stop the demo.
+
+**Windows:** run these commands in PowerShell from the cloned project folder. Install Docker Desktop and enable its WSL 2 backend. The app's Midnight contract compiler is Linux/macOS oriented; use WSL 2 for the optional contract build steps below.
+
+**macOS/Linux:** run in a terminal from the cloned project folder. Start Docker Engine/Desktop first.
+
+To inspect services or logs, use:
+
+```bash
+docker compose --env-file .env -f infrastructure/docker/compose.yml -f infrastructure/docker/compose.app.yml ps
+docker compose --env-file .env -f infrastructure/docker/compose.yml -f infrastructure/docker/compose.app.yml logs --tail=100
+```
+
+The launcher also supports `--no-build` after the first image build. To fully reset the synthetic demo including its database, run the same Compose command with `down -v`; this permanently deletes the local demo databases.
+
+Or run the setup and Docker Compose commands manually:
 
 ```bash
 corepack enable
@@ -88,6 +112,14 @@ Set `KEYCLOAK_REQUIRE_STAFF_TOTP=true` in the deployment environment to have new
 2. Give the designated Keycloak operator the `network_admin` role and set `CARDANO_OPERATOR_SUBJECTS` to that user's ID (`sub`). Restart the API so it reads the updated environment.
 3. In the Doctor workspace, save a synthetic lab report. In **Network Admin → Cardano Preprod**, refresh the batch list, select **Sign and submit with Lace**, and approve the transaction with a funded Preprod wallet.
 4. After **Confirmed** appears, open the Preprod explorer link. Reopen the same report revision in the Doctor workspace and select **Verify integrity**. Look for **Verified**. [Operator setup, status definitions, and troubleshooting](../contracts/cardano/README.md)
+
+This blockchain flow is optional; the basic local app runs without a wallet. For an operator, browser-wallet, or dedicated signer setup, follow the complete [Cardano Preprod operator guide](../contracts/cardano/README.md). Use only fictional records and testnet funds.
+
+## Enable Midnight consent (optional)
+
+Midnight setup is separate from the local demo. The default `CONSENT_MODE=local-demo` is for synthetic local use only; it does not submit consent to Midnight. To compile and deploy the Ledger 9 contract, connect the relayer and proof server, configure Keycloak and consent email, and run the fictional end-to-end scenario, follow the [Midnight consent setup guide](../MIDNIGHT_SETUP.md).
+
+The guide pins the repository's tested Compact and Midnight.js toolchain, uses Midnight Preprod, and describes the isolated local Ledger 9 alternative. Windows users should run compiler steps in WSL 2. Public Midnight Preprod requires a Blockfrost project token; do not commit it or put it in a frontend `NEXT_PUBLIC_*` variable. Never reuse the documented local development seed on a public network.
 
 ## Upgrade an existing installation
 
