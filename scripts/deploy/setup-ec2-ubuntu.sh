@@ -54,11 +54,11 @@ if [ -n "${SUDO_USER:-}" ] && id "$SUDO_USER" >/dev/null 2>&1; then
   echo "==> Added $SUDO_USER to docker group."
 fi
 
-# Add 2 GB swap if RAM < 7.5 GiB and no swap is currently enabled.
+# Add 4 GB swap if RAM < 7.5 GiB and no swap is currently enabled.
 TOTAL_MEM_KB="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
 if [ "$TOTAL_MEM_KB" -lt 7800000 ] && [ "$(swapon --show | wc -l)" -eq 0 ]; then
-  echo "==> Configuring 2 GB swap file for Next.js / TypeScript Docker builds..."
-  fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
+  echo "==> Configuring 4 GB swap file for Next.js / TypeScript / Midnight proof workloads..."
+  fallocate -l 4G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=4096
   chmod 600 /swapfile
   mkswap /swapfile
   swapon /swapfile
@@ -127,6 +127,14 @@ if [ ! -f "$ENV_FILE" ]; then
   sed -i "s|CHANGE_NORTHERN_SERVICE_SECRET_WITH_64_RANDOM_CHARACTERS|$(rand_hex 32)|g" "$ENV_FILE"
   sed -i "s|CHANGE_JAFFNA_SERVICE_SECRET_WITH_64_RANDOM_CHARACTERS|$(rand_hex 32)|g" "$ENV_FILE"
   sed -i "s|CHANGE_VENUS_SERVICE_SECRET_WITH_64_RANDOM_CHARACTERS|$(rand_hex 32)|g" "$ENV_FILE"
+  sed -i "s|^NIC_LOOKUP_KEY=.*|NIC_LOOKUP_KEY=$(rand_hex 32)|" "$ENV_FILE"
+  sed -i "s|^NIC_ENCRYPTION_KEY=.*|NIC_ENCRYPTION_KEY=$(rand_hex 32)|" "$ENV_FILE"
+  sed -i "s|^MIDNIGHT_VERIFIER_TOKEN=.*|MIDNIGHT_VERIFIER_TOKEN=$(rand_hex 32)|" "$ENV_FILE"
+  sed -i "s|^MIDNIGHT_ISSUER_SECRET=.*|MIDNIGHT_ISSUER_SECRET=$(rand_hex 32)|" "$ENV_FILE"
+  sed -i "s|^CONSENT_EMAIL_TOKEN_KEY=.*|CONSENT_EMAIL_TOKEN_KEY=$(rand_hex 32)|" "$ENV_FILE"
+  sed -i "s|^CONSENT_KEYCLOAK_CLIENT_SECRET=.*|CONSENT_KEYCLOAK_CLIENT_SECRET=$(rand_hex 32)|" "$ENV_FILE"
+  sed -i "s|^CONSENT_APPROVAL_ORIGIN=.*|CONSENT_APPROVAL_ORIGIN=https://${DOMAIN}|" "$ENV_FILE"
+  sed -i "s|^CONSENT_KEYCLOAK_ISSUER=.*|CONSENT_KEYCLOAK_ISSUER=http://keycloak:8080/auth/realms/lankahealthchain|" "$ENV_FILE"
   sed -i "s|CHANGE_DEMO_PATIENT_PASSWORD|$(rand_hex 20)|g" "$ENV_FILE"
   sed -i "s|CHANGE_DEMO_DOCTOR_PASSWORD|$(rand_hex 20)|g" "$ENV_FILE"
   sed -i "s|CHANGE_DEMO_ADMIN_PASSWORD|$(rand_hex 20)|g" "$ENV_FILE"

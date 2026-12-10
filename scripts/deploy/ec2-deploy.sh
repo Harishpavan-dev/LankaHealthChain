@@ -30,6 +30,17 @@ if grep -Eq '^CONSENT_MODE=midnight[[:space:]]*$' "$ENV_FILE"; then
     echo "ERROR: Compile the Midnight contract on EC2 before enabling midnight consent." >&2
     exit 1
   fi
+  for required_var in \
+    NIC_LOOKUP_KEY NIC_ENCRYPTION_KEY \
+    MIDNIGHT_CONTRACT_ADDRESS MIDNIGHT_VERIFIER_TOKEN MIDNIGHT_WALLET_SEED MIDNIGHT_ISSUER_SECRET \
+    MIDNIGHT_RPC_HTTP MIDNIGHT_RPC_WS MIDNIGHT_INDEXER_HTTP MIDNIGHT_INDEXER_WS \
+    CONSENT_EMAIL_TOKEN_KEY CONSENT_APPROVAL_ORIGIN CONSENT_KEYCLOAK_CLIENT_SECRET \
+    SMTP_USERNAME SMTP_PASSWORD SMTP_FROM; do
+    if ! grep -Eq "^${required_var}=.+" "$ENV_FILE"; then
+      echo "ERROR: $required_var must be set in $ENV_FILE when CONSENT_MODE=midnight." >&2
+      exit 1
+    fi
+  done
 fi
 
 if [ "${SKIP_GIT:-false}" != "true" ]; then
@@ -123,6 +134,23 @@ for attempt in $(seq 1 20); do
   fi
   sleep 2
 done
+
+if grep -Eq '^CONSENT_MODE=midnight[[:space:]]*$' "$ENV_FILE"; then
+  echo "==> Verifying Midnight consent worker..."
+  for attempt in $(seq 1 20); do
+    if compose exec -T consent-worker node -e \
+      "fetch('http://127.0.0.1:4300/verify-consent', { method: 'POST', signal: AbortSignal.timeout(3000) }).then(r => process.exit(r.status === 401 ? 0 : 1)).catch(() => process.exit(1))"; then
+      break
+    fi
+    if [ "$attempt" -eq 20 ]; then
+      echo "ERROR: consent-worker failed readiness check." >&2
+      compose ps
+      compose logs --tail=80 consent-worker
+      exit 1
+    fi
+    sleep 2
+  done
+fi
 
 echo "==> Verifying Keycloak realm discovery..."
 for attempt in $(seq 1 30); do

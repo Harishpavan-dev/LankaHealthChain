@@ -40,6 +40,13 @@ if [[ -n "$demo_password" ]]; then
   done
 fi
 
+if [[ "${LHC_DEMO_CONSENT_MODE:-}" == midnight ]]; then
+  if [[ -z "${CONSENT_KEYCLOAK_CLIENT_SECRET:-}" ]]; then
+    echo "ERROR: CONSENT_KEYCLOAK_CLIENT_SECRET must be set in .env.ec2 when CONSENT_MODE=midnight." >&2
+    exit 1
+  fi
+fi
+
 if [[ "${1:-}" == --check-config ]]; then
   exit 0
 fi
@@ -126,4 +133,37 @@ if [[ -n "${SMTP_HOST:-}" && -n "${SMTP_FROM:-}" ]]; then
   [[ -n "${SMTP_PASSWORD:-}" ]] && realm_args+=( -s "smtpServer.password=${SMTP_PASSWORD}" )
 fi
 "$kcadm" update "realms/$realm" --config "$config" --no-merge "${realm_args[@]}"
+
+if [[ -n "${CONSENT_KEYCLOAK_CLIENT_SECRET:-}" ]]; then
+  consent_client_id="${CONSENT_KEYCLOAK_CLIENT_ID:-lhc-consent-email}"
+  consent_client_uuid=$("$kcadm" get clients -r "$realm" --config "$config" -q "clientId=$consent_client_id" --fields id |
+    grep -oE '"id"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n1 | sed -E 's/.*"([^"]+)"$/\1/' || true)
+  if [[ -z "$consent_client_uuid" ]]; then
+    "$kcadm" create clients -r "$realm" --config "$config" \
+      -s "clientId=$consent_client_id" \
+      -s enabled=true \
+      -s protocol=openid-connect \
+      -s publicClient=false \
+      -s clientAuthenticatorType=client-secret \
+      -s "secret=$CONSENT_KEYCLOAK_CLIENT_SECRET" \
+      -s serviceAccountsEnabled=true \
+      -s standardFlowEnabled=false \
+      -s directAccessGrantsEnabled=false >/dev/null
+  else
+    "$kcadm" update "clients/$consent_client_uuid" -r "$realm" --config "$config" \
+      -s enabled=true \
+      -s publicClient=false \
+      -s clientAuthenticatorType=client-secret \
+      -s "secret=$CONSENT_KEYCLOAK_CLIENT_SECRET" \
+      -s serviceAccountsEnabled=true \
+      -s standardFlowEnabled=false \
+      -s directAccessGrantsEnabled=false >/dev/null
+  fi
+  "$kcadm" add-roles -r "$realm" --config "$config" \
+    --uusername "service-account-$consent_client_id" \
+    --cclientid realm-management \
+    --rolename view-users >/dev/null
+  echo "Reconciled Keycloak consent email verifier client ($consent_client_id)."
+fi
+
 echo "Keycloak realm $realm uses the $theme login theme."
