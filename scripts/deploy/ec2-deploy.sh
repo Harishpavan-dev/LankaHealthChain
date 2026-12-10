@@ -24,6 +24,14 @@ if [ ! -f "$ENV_FILE" ]; then
   exit 1
 fi
 
+if grep -Eq '^CONSENT_MODE=midnight[[:space:]]*$' "$ENV_FILE"; then
+  export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}midnight"
+  if [ ! -s backend/apps/worker/managed/medical-consent/compiler/contract-manifest.json ]; then
+    echo "ERROR: Compile the Midnight contract on EC2 before enabling midnight consent." >&2
+    exit 1
+  fi
+fi
+
 if [ "${SKIP_GIT:-false}" != "true" ]; then
   echo "==> Pulling latest code from origin/$BRANCH..."
   git fetch origin "$BRANCH"

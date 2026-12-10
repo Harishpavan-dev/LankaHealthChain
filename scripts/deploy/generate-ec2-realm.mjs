@@ -43,6 +43,29 @@ realm.sslRequired = parsedWebUrl.protocol === 'https:' ? 'external' : 'none';
 realm.loginWithEmailAllowed = true;
 realm.duplicateEmailsAllowed = false;
 realm.bruteForceProtected = true;
+realm.resetPasswordAllowed = true;
+
+// Keycloak owns the reset flow and sends the one-time link. SMTP settings are
+// written only to the ignored generated realm import, never to client code.
+const smtpHost = env.SMTP_HOST?.trim();
+const smtpFrom = env.SMTP_FROM?.trim();
+if (smtpHost && smtpFrom) {
+  const username = env.SMTP_USERNAME?.trim() || '';
+  const password = env.SMTP_PASSWORD?.trim() || '';
+  const implicitTls = env.SMTP_IMPLICIT_TLS === 'true';
+  const localTest = env.SMTP_LOCAL_TEST === 'true';
+  realm.smtpServer = {
+    host: smtpHost,
+    port: String(env.SMTP_PORT || (implicitTls ? '465' : '25')),
+    from: smtpFrom,
+    fromDisplayName: 'LankaHealthChain',
+    ssl: implicitTls ? 'true' : 'false',
+    starttls: localTest ? 'false' : implicitTls ? 'false' : 'true',
+    auth: username && password ? 'true' : 'false',
+    ...(username ? { user: username } : {}),
+    ...(password ? { password } : {}),
+  };
+}
 
 const browser = realm.clients.find((c) => c.clientId === 'lhc-web');
 if (!browser) throw new Error('Missing lhc-web client');
@@ -92,6 +115,19 @@ realm.users.push({
   serviceAccountClientId: provisionerId,
   clientRoles: { 'realm-management': ['manage-users', 'view-realm'] },
 });
+
+if (env.CONSENT_KEYCLOAK_CLIENT_SECRET) {
+  const clientId = env.CONSENT_KEYCLOAK_CLIENT_ID || 'lhc-consent-email';
+  realm.clients.push({
+    clientId, enabled: true, protocol: 'openid-connect', publicClient: false, clientAuthenticatorType: 'client-secret',
+    secret: required('CONSENT_KEYCLOAK_CLIENT_SECRET'), serviceAccountsEnabled: true,
+    standardFlowEnabled: false, directAccessGrantsEnabled: false,
+  });
+  realm.users.push({
+    username: `service-account-${clientId}`, enabled: true, serviceAccountClientId: clientId,
+    clientRoles: { 'realm-management': ['view-users'] },
+  });
+}
 
 const targetDir = join(root, 'private', 'keycloak-import');
 mkdirSync(targetDir, { recursive: true, mode: 0o700 });

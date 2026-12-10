@@ -6,6 +6,7 @@ import { PatientRegistration } from '@/components/patient-registration';
 import { formValues, SetupInvitation, TextField, type Invitation } from '@/components/onboarding-fields';
 import { DoctorCredentials, HospitalOperations } from '@/components/hospital-operations';
 import { downloadJson } from '@/lib/download';
+import { statusLabel } from '@/lib/display-labels';
 
 type Hospital = { id: string; code: string; name: string };
 type Doctor = { id: string; displayName: string; email?: string; verified: boolean; active: boolean;
@@ -13,6 +14,8 @@ type Doctor = { id: string; displayName: string; email?: string; verified: boole
 type Page<T> = { items: T[]; nextCursor: string | null };
 type Overview = { doctors: number; verifiedDoctors: number; unverifiedDoctors: number; pendingRequests: number };
 type Audit = { id: string; action: string; outcome: string; targetKind: string; createdAt: string };
+type ConsentActivity = { pending: number; active: number; rejected: number; revoked: number; expired: number; failed: number;
+  confirming: number; events: { id: string; action: string; outcome: string; createdAt: string }[] };
 type Filters = { query: string; status: '' | 'active' | 'inactive' | 'unverified' };
 const allDoctors: Filters = { query: '', status: '' };
 
@@ -40,7 +43,7 @@ function Dashboard() {
 
   return <Shell title="Hospital administration" subtitle="Manage your hospital’s clinicians and review administrative activity." role="Hospital Admin"
     sections={code ? [['doctor-directory', 'Doctor directory'], ['departments', 'Departments'], ['hospital-patients', 'Patient directory'],
-      ['patient-registration', 'Patient registration'], ['hospital-audit', 'Administration audit']] : []}>
+      ['patient-registration', 'Patient registration'], ['consent-activity', 'Consent activity'], ['hospital-audit', 'Administration audit']] : []}>
     {!hospitals && <section className="card">
       {error ? <><p className="notice error" role="alert">{error}</p><button className="btn secondary" onClick={() => loadAssignments()}>Retry assignments</button></> : <p role="status">Loading hospital assignments…</p>}
     </section>}
@@ -53,7 +56,40 @@ function Dashboard() {
       </div>
     </section>}
     {code && <HospitalWorkspace key={code} code={code} />}
+    {code && <ConsentOverview key={code} code={code} />}
   </Shell>;
+}
+
+function ConsentOverview({ code }: { code: string }) {
+  const [activity, setActivity] = useState<ConsentActivity>();
+  const [error, setError] = useState('');
+  async function load(signal?: AbortSignal) {
+    setError('');
+    try { setActivity(await api<ConsentActivity>(`/hospital-admin/hospitals/${encodeURIComponent(code)}/consent-activity`, { signal })); }
+    catch (error) { if (!signal?.aborted) setError(String(error)); }
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [code]);
+  return <section className="card" aria-labelledby="consent-activity">
+    <div className="section-head"><h2 id="consent-activity">Consent activity</h2>
+      <button type="button" className="btn secondary" onClick={() => load()}>Refresh</button></div>
+    {error && <p className="notice error" role="alert">{error}</p>}
+    {activity && <>
+      <div className="metric-grid">{(['pending', 'confirming', 'active', 'rejected', 'revoked', 'expired', 'failed'] as const).map(status =>
+        <Metric key={status} label={statusLabel(status)} value={activity[status]} />)}</div>
+      <h3>Recent record access and consent events</h3>
+      {activity.events.length === 0 && <p className="empty">No matching events.</p>}
+      {activity.events.map(event => <div className="record" key={event.id}>
+        <strong>{statusLabel(event.action)}</strong><span>{statusLabel(event.outcome)}</span>
+        <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString()}</time>
+      </div>)}
+      <button type="button" className="btn secondary" onClick={() => downloadJson('hospital-consent-activity.json', activity)}>
+        Download activity report</button>
+    </>}
+  </section>;
 }
 
 function HospitalWorkspace({ code }: { code: string }) {

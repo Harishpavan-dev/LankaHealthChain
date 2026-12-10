@@ -11,6 +11,8 @@ export class HospitalAdminController {
  constructor(private readonly service:HospitalAdminService){}
  @Get('hospitals') hospitals(@Req() req:AuthenticatedRequest){return this.service.hospitals(req.principal);}
  @Get('hospitals/:code/overview') overview(@Req() req:AuthenticatedRequest,@Param('code') code:string){return this.service.overview(req.principal,code);}
+ @Get('hospitals/:code/consent-activity')
+ consentActivity(@Req() req:AuthenticatedRequest,@Param('code') code:string){return this.service.consentActivity(req.principal,code);}
  @Get('hospitals/:code/doctors/page') doctors(@Req() req:AuthenticatedRequest,@Param('code') code:string,
    @Query() query:Record<string,unknown>){
    return this.service.doctorsPage(req.principal,code,{limit:query.limit,cursor:query.cursor,query:query.q,status:query.status});

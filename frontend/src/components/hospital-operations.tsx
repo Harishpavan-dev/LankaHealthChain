@@ -6,7 +6,8 @@ import { formValues, TextField } from './onboarding-fields';
 import { addPage, pagePath, useWorkflow, type ResultPage } from './workflow-state';
 
 type Department = { id: string; code: string; name: string; active: boolean; _count: { members: number } };
-type Registration = { id: string; patient: { id: string; displayName: string; dateOfBirth?: string } };
+type Registration = { id: string; patient: { id: string; displayName: string; dateOfBirth?: string;
+  nationalIdentities: { masked: string }[] } };
 type DoctorProfile = { id: string; displayName: string; departmentId?: string | null; specialty?: string | null; licenseNumber?: string | null; licenseReviewedAt?: string | null };
 
 export function HospitalOperations({ prefix }: { prefix: string }) {
@@ -73,15 +74,50 @@ export function HospitalOperations({ prefix }: { prefix: string }) {
     <section className="card" aria-labelledby="hospital-patients" aria-busy={pending}>
       <h2 id="hospital-patients">Hospital patient directory</h2>
       <form onSubmit={event => {
-        event.preventDefault(); const id = String(new FormData(event.currentTarget).get('uuid') ?? '').trim();
-        setPatientId(id); void run(() => loadPatients(undefined, id));
-      }}><TextField label="Patient UUID" name="uuid" />
+        event.preventDefault();
+        const form = event.currentTarget;
+        const nic = String(new FormData(form).get('nic') ?? '');
+        void run(async () => {
+          const match = await api<{ patientId: string }>(prefix + '/patients/nic-lookup', {
+            method: 'POST', body: JSON.stringify({ nic }),
+          });
+          form.reset();
+          setPatientId(match.patientId);
+          await loadPatients(undefined, match.patientId);
+        });
+      }}><TextField label="Sri Lankan NIC" name="nic" required maxLength={32} autoComplete="off" />
         <button className="btn secondary" disabled={pending}>Find enrolled patient</button></form>
+      {patientId && <button type="button" className="btn secondary" disabled={pending}
+        onClick={() => { setPatientId(''); void run(() => loadPatients(undefined, '')); }}>Show all enrolled patients</button>}
       {!patients && pending && <p role="status">Loading patients…</p>}
       {patients?.items.length === 0 && <p className="empty">No matching patients at this hospital.</p>}
       {patients?.items.map(({ patient }) => <div className="record" key={patient.id}><div>
-        <strong>{patient.displayName}</strong><p className="record-meta">{patient.id}</p>
+        <strong>{patient.displayName}</strong>
+        <p className="record-meta">{patient.nationalIdentities.map(entry => entry.masked).join(' · ') || 'NIC verification required'}</p>
         {patient.dateOfBirth && <p className="record-meta">{patient.dateOfBirth.slice(0, 10)}</p>}
+        {patient.nationalIdentities.length < 2 && <details>
+          <summary>Verify an NIC</summary>
+          <form onSubmit={event => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const values = formValues(form);
+            delete values.verified;
+            void run(async () => {
+              await api(`${prefix}/patients/${patient.id}/verify-nic`, {
+                method: 'POST', body: JSON.stringify({ ...values, identityVerified: true }),
+              });
+              form.reset();
+              setMessage('NIC verified.');
+              await loadPatients();
+            });
+          }}>
+            <TextField label="NIC from identity document" name="nic" required maxLength={32} autoComplete="off" />
+            <TextField label="Verified alternate NIC (optional)" name="alternateNic" maxLength={32} autoComplete="off" />
+            {!patient.dateOfBirth && <TextField label="Verified date of birth" type="date" name="dateOfBirth" required />}
+            <label className="field"><span><input type="checkbox" name="verified" required /> I verified this identity document.</span></label>
+            <button className="btn secondary" disabled={pending}>Save verified NIC</button>
+          </form>
+        </details>}
       </div></div>)}
       {patients?.nextCursor && <button className="btn secondary" disabled={pending}
         onClick={() => run(() => loadPatients(patients.nextCursor))}>More patients</button>}

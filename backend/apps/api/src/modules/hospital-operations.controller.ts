@@ -76,7 +76,8 @@ export class HospitalOperationsController {
     const hospital = await this.admin.scope(req.principal, code);
     return pageResult(await this.data.db.patientIdentityMap.findMany({
       where: { hospitalId: hospital.id, patientId, id: cursor ? { gt: cursor } : undefined },
-      select: { id: true, patient: { select: { id: true, displayName: true, dateOfBirth: true } } },
+      select: { id: true, patient: { select: { id: true, displayName: true, dateOfBirth: true,
+        nationalIdentities: { select: { masked: true }, orderBy: { format: 'asc' } } } } },
       orderBy: { id: 'asc' }, take: 26,
     }), 25);
   }

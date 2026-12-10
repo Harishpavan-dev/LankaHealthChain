@@ -1,46 +1,72 @@
-pragma language_version 0.28;
+pragma language_version 0.29;
 import CompactStandardLibrary;
 
-// Prototype for Ledger 9 toolchain (Compact 0.36.1).
-// Public ledger holds ONLY pseudorandom grant keys and active/revoked state.
-// The off-chain backend binds each grant key to patient, practitioner, FHIR scope,
-// purpose and expiry, and checks all of them on EVERY record retrieval.
-// This is NOT an independently deployable medical authorization system yet.
-// This file requires compilation, tests, wallet integration and audit before
-// it is ever used as an authorization source; it is NOT deployed.
-export ledger activeGrants: Map<Bytes<32>, Boolean>;
-
-// Patient-held secret is private witness data and MUST NOT reside on server.
-witness patientSecret(): Bytes<32>;
-
-circuit grantKey(scopeCommitment: Bytes<32>): Bytes<32> {
-  const secret = patientSecret();
-  return persistentHash<Vector<4, Bytes<32>>>([
-    pad(32, "lhc:consent:v1"),
-    kernel.self().bytes,
-    secret,
-    scopeCommitment
-  ]);
+struct ConsentState {
+  scope: Bytes<32>;
+  patientBinding: Bytes<32>;
+  expiresAt: Uint<64>;
+  status: Uint<8>;
 }
 
-export circuit grantConsent(scopeCommitment: Bytes<32>): [] {
-  const key = disclose(grantKey(scopeCommitment));
-  assert(!activeGrants.member(key) || !activeGrants.lookup(key), "Grant already active");
-  activeGrants.insert(key, true);
+export ledger requests: Map<Bytes<32>, ConsentState>;
+export ledger issuerCommitment: Bytes<32>;
+
+witness issuerSecret(): Bytes<32>;
+witness patientKey(): Curve25519Point;
+witness patientSignature(): Ed25519Signature;
+
+constructor(issuer: Bytes<32>) {
+  issuerCommitment = disclose(issuer);
 }
 
-export circuit revokeConsent(scopeCommitment: Bytes<32>): [] {
-  const key = disclose(grantKey(scopeCommitment));
-  assert(activeGrants.member(key), "Consent grant does not exist");
-  assert(activeGrants.lookup(key), "Consent already revoked");
-  activeGrants.insert(key, false);
+export pure circuit decisionMessage(action: Bytes<32>, address: Bytes<32>, key: Bytes<32>,
+                                    scope: Bytes<32>, expiresAt: Uint<64>): Bytes<32> {
+  return persistentHash<Vector<5, Bytes<32>>>([action, address, key, scope, expiresAt as Bytes<32>]);
 }
 
-// Demonstrates proof of knowledge of the patient-held witness for a current
-// grant. Production requires live state/tx finality validation and binding to
-// a signed application request; do NOT rely on this circuit alone.
-export circuit verifyConsent(scopeCommitment: Bytes<32>): [] {
-  const key = disclose(grantKey(scopeCommitment));
-  assert(activeGrants.member(key), "Unknown consent");
-  assert(activeGrants.lookup(key), "Consent revoked");
+export pure circuit bindPatient(key: Bytes<32>, publicKey: Curve25519Point): Bytes<32> {
+  return persistentHash<Vector<4, Bytes<32>>>([pad(32, "lhc:patient:v1"), key,
+    curve25519PointX(publicKey) as Bytes<32>, curve25519PointY(publicKey) as Bytes<32>]);
+}
+
+export circuit createRequest(key: Bytes<32>, scope: Bytes<32>, expiresAt: Uint<64>): [] {
+  assert(persistentHash<Bytes<32>>(issuerSecret()) == issuerCommitment, "Invalid issuer");
+  assert(!requests.member(disclose(key)), "Request already exists");
+  assert(kernel.blockTimeLessThan(disclose(expiresAt)), "Request already expired");
+  const binding = disclose(bindPatient(key, patientKey()));
+  requests.insert(disclose(key), ConsentState { scope: disclose(scope), patientBinding: binding,
+                                              expiresAt: disclose(expiresAt), status: 1 });
+}
+
+circuit authenticate(action: Bytes<32>, key: Bytes<32>, request: ConsentState): [] {
+  const publicKey = patientKey();
+  assert(bindPatient(key, publicKey) == request.patientBinding, "Wrong patient key");
+  const message = decisionMessage(action, kernel.self().bytes, key, request.scope, request.expiresAt);
+  assert(ed25519Verify<32>(message, patientSignature(), publicKey), "Invalid patient signature");
+}
+
+export circuit grantConsent(key: Bytes<32>): [] {
+  assert(requests.member(disclose(key)), "Unknown request");
+  const request = requests.lookup(disclose(key));
+  assert(request.status == 1, "Request already decided");
+  assert(kernel.blockTimeLessThan(request.expiresAt), "Request expired");
+  authenticate(pad(32, "lhc:grant:v1"), key, request);
+  requests.insert(disclose(key), ConsentState { scope: request.scope, patientBinding: request.patientBinding,
+                                              expiresAt: request.expiresAt, status: 2 });
+}
+
+export circuit revokeConsent(key: Bytes<32>): [] {
+  assert(requests.member(disclose(key)), "Unknown request");
+  const request = requests.lookup(disclose(key));
+  assert(request.status == 2, "Consent is not active");
+  authenticate(pad(32, "lhc:revoke:v1"), key, request);
+  requests.insert(disclose(key), ConsentState { scope: request.scope, patientBinding: request.patientBinding,
+                                              expiresAt: request.expiresAt, status: 3 });
+}
+
+export circuit verifyConsent(key: Bytes<32>, scope: Bytes<32>): [] {
+  assert(requests.member(disclose(key)), "Unknown request");
+  const request = requests.lookup(disclose(key));
+  assert(request.status == 2 && request.scope == scope, "Consent or scope inactive");
+  assert(kernel.blockTimeLessThan(request.expiresAt), "Consent expired");
 }

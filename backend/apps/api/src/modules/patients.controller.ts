@@ -2,7 +2,7 @@ import { Body, Controller, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@n
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { AuthenticatedRequest, JwtGuard } from '../security/jwt.guard';
-import { PatientIdentityDto, RegisterPatientDto } from './onboarding.dto';
+import { NicLookupDto, PatientIdentityDto, RegisterPatientDto, VerifyNicDto } from './onboarding.dto';
 import { PatientsService } from './patients.service';
 
 @ApiTags('patient registration')
@@ -21,6 +21,24 @@ export class PatientsController {
   @Post('patients')
   register(@Req() req: AuthenticatedRequest, @Body() dto: RegisterPatientDto) {
     return this.patients.register(req.principal, dto);
+  }
+
+  @Post('patients/nic-lookup')
+  @Throttle({ default: { limit: 12, ttl: 60_000 } })
+  lookup(@Req() req: AuthenticatedRequest, @Body() dto: NicLookupDto) {
+    return this.patients.lookupNic(req.principal, dto.nic);
+  }
+
+  @Post('hospital-admin/hospitals/:code/patients/nic-lookup')
+  @Throttle({ default: { limit: 12, ttl: 60_000 } })
+  lookupAsStaff(@Req() req: AuthenticatedRequest, @Param('code') code: string, @Body() dto: NicLookupDto) {
+    return this.patients.lookupNic(req.principal, dto.nic, code);
+  }
+
+  @Post('hospital-admin/hospitals/:code/patients/:id/verify-nic')
+  verifyNic(@Req() req: AuthenticatedRequest, @Param('code') code: string,
+    @Param('id', ParseUUIDPipe) id: string, @Body() dto: VerifyNicDto) {
+    return this.patients.verifyNic(req.principal, id, dto, code);
   }
 
   @Post('patients/:id/portal-invitation')

@@ -64,6 +64,12 @@ These identities exist only for demonstration, and access to data is independent
 
 On the local login page, expand **Demo login details** to see the six short usernames. To display their synthetic passwords on the loopback-only login page too, set `LHC_SHOW_DEMO_PASSWORDS=true` in the local `.env`, run `node scripts/setup-local.mjs --refresh-realm`, and use the local demo theme. The generated template stays under `private/keycloak-demo-details`. The deployment theme uses its own configuration and contains no demo password table.
 
+### Password recovery
+
+All six workspaces use Keycloak's shared reset-credentials flow. The realm has email login and password reset enabled; users choose **Forgot password** on the Keycloak sign-in form, enter the email on their account, and receive a one-time reset link. The link is valid only for the reset action and does not reveal whether an email is registered.
+
+Password-reset email delivery is configured when the realm import is generated. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_IMPLICIT_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM` in `.env` (or `.env.ec2`) before running the corresponding realm generator. For a local Mailpit-style listener, set `SMTP_LOCAL_TEST=true` and leave authentication blank. Regenerate the private realm import after changing these values; existing Keycloak realms retain their current SMTP settings until updated in the Keycloak admin console.
+
 Set `KEYCLOAK_REQUIRE_STAFF_TOTP=true` in the deployment environment to have newly invited hospital administrators and doctors set up an authenticator at their first sign-in. Existing staff can enroll through Keycloak Account settings.
 
 ## Register a hospital and exchange a record

@@ -321,6 +321,9 @@ h2:target { color: var(--brand); }
 .btn.danger { background: #faefed; color: var(--danger); border-color: #eed7d2; }
 .btn.danger:hover:not(:disabled) { background: #f5e0dc; }
 .logout .btn { white-space: nowrap; }
+.auth-reset-help { margin-top: 1rem; }
+.text-button { appearance: none; border: 0; padding: 0; color: inherit; background: transparent; text-decoration: underline; cursor: pointer; font: inherit; }
+.text-button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 0.2rem; }
 
 .notice {
   margin: 0 0 16px;

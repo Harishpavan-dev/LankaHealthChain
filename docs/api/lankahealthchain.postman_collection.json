@@ -385,7 +385,7 @@
           ]
         },
         "url": "{{baseUrl}}/api/v1/access-requests/{{requestId}}/approve",
-        "description": "Approve synthetic local-demo request. Required role: patient. Local synthetic-data demo only."
+        "description": "Approve scoped access from the patient account. Required role: patient. Local synthetic-data demo only."
       }
     },
     {
@@ -2200,6 +2200,177 @@
             }
           }
         }
+      }
+    },
+    {
+      "name": "POST /patients/nic-lookup",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/patients/nic-lookup",
+        "description": "Find an enrolled patient by verified NIC. Required role: verified-doctor. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /hospital-admin/hospitals/{code}/patients/nic-lookup",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/hospital-admin/hospitals/{{hospitalCode}}/patients/nic-lookup",
+        "description": "Find an enrolled patient by verified NIC. Required role: hospital_admin. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /hospital-admin/hospitals/{code}/patients/{id}/verify-nic",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/hospital-admin/hospitals/{{hospitalCode}}/patients/{{patientId}}/verify-nic",
+        "description": "Verify NIC evidence for an enrolled patient. Required role: hospital_admin. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "GET /hospital-admin/hospitals/{code}/consent-activity",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/hospital-admin/hospitals/{{hospitalCode}}/consent-activity",
+        "description": "View hospital-scoped consent and record access activity. Required role: hospital_admin. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /consent-links/review",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/consent-links/review",
+        "description": "Review an unused approval link as the signed-in patient. Required role: patient. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /patients/me/consent-device",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/patients/me/consent-device",
+        "description": "Enroll a patient-held signing key with proof of possession. Required role: patient. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /access-requests/{id}/grant-challenge",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/access-requests/{{requestId}}/grant-challenge",
+        "description": "Get an action-bound Midnight approval message. Required role: patient. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /consents/{id}/revoke-challenge",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/consents/{{consentId}}/revoke-challenge",
+        "description": "Get an action-bound Midnight revocation message. Required role: patient. Local synthetic-data demo only."
+      }
+    },
+    {
+      "name": "POST /access-requests/{id}/resend",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/access-requests/{{requestId}}/resend",
+        "description": "Queue a replacement email within resend limits. Required role: verified-doctor. Local synthetic-data demo only."
       }
     }
   ]

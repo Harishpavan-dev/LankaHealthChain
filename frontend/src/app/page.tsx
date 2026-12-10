@@ -17,7 +17,7 @@ import './landing.css';
 
 const MerkleExplorer = dynamic(() => import('@/components/landing/merkle-explorer'), { loading: () => <p>Loading the local proof demo…</p> });
 
-const description = 'Sign in to a LankaHealthChain workspace or follow a fictional patient through consent-based record exchange. Explore HL7 FHIR, Cardano integrity commitments and a Midnight consent prototype.';
+const description = 'Sign in to a LankaHealthChain workspace or follow a fictional patient through consent-based record exchange. Explore HL7 FHIR, Cardano integrity commitments and Midnight consent.';
 export const metadata: Metadata = {
   title: { absolute: 'LankaHealthChain | Privacy-Preserving Healthcare Interoperability' },
   description,
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
 const projectStatus = [
   { icon: ShieldCheck, title: 'Verified on a synthetic stack', detail: 'Six role workspaces, Keycloak sign-in, hospital enrollment, clinical revisions, referrals, local consent and audit logging.' },
   { icon: GitBranch, title: 'Verified offline', detail: 'Cardano commitment preparation, Merkle proof generation and local verification. A confirmed Preprod anchor is pending.' },
-  { icon: FlaskConical, title: 'Prototype compiled', detail: 'Midnight Compact circuits compiled. Live deployment, patient proof integration and finalized contract-state verification remain open.' },
+  { icon: FlaskConical, title: 'Midnight consent', detail: 'A patient signs the scoped decision from the portal. The API verifies the grant at a finalized ledger block.' },
 ];
 
 const exchangePrinciples = [
@@ -110,7 +110,7 @@ export default function Home() {
         <section className="lh-wrap lh-section lh-tech-section" id="midnight" aria-label="Midnight consent">
           <div>
             <p className="lh-tech-label violet"><LockKeyhole aria-hidden="true" /> Midnight consent</p>
-            <SectionIntro title="Patient consent without public exposure.">The proposed Midnight design uses Compact circuits to verify opaque grant and revocation state tied to a private witness. The application still enforces doctor eligibility, tenant boundaries and record scope.</SectionIntro>
+            <SectionIntro title="Patient consent without public exposure.">Midnight uses Compact circuits to verify patient signatures and manage opaque grant and revocation state. The application checks doctor eligibility, hospital assignment and record scope.</SectionIntro>
             <p>The local demo evaluates consent in NestJS. The Compact prototype has compiled. A deployed contract, patient-held witness integration and finalized-state checks are needed before enabling consent-dependent production exchange.</p>
           </div>
           <MidnightExplorer />

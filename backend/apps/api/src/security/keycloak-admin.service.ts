@@ -69,11 +69,13 @@ export class KeycloakAdminService {
     }
     const staffRequiresOtp = role !== 'patient' && process.env.KEYCLOAK_REQUIRE_STAFF_TOTP === 'true';
     const requiredActions = user.requiredActions ?? [];
-    if (staffRequiresOtp && !requiredActions.includes('CONFIGURE_TOTP')) {
+    const requiredAction = staffRequiresOtp ? 'CONFIGURE_TOTP' :
+      role === 'patient' && process.env.CONSENT_MODE === 'midnight' ? 'VERIFY_EMAIL' : null;
+    if (requiredAction && !requiredActions.includes(requiredAction)) {
       const updated = await request(`users/${encodeURIComponent(user.id)}`, 'PUT', {
-        requiredActions: [...requiredActions, 'CONFIGURE_TOTP'],
+        requiredActions: [...requiredActions, requiredAction],
       });
-      if (!updated.ok) throw new ServiceUnavailableException('Keycloak staff authenticator setup could not be configured');
+      if (!updated.ok) throw new ServiceUnavailableException('Keycloak account verification could not be configured');
     }
     const roleResponse = await request(`roles/${role}`);
     if (!roleResponse.ok) throw new ServiceUnavailableException('Keycloak role lookup failed');

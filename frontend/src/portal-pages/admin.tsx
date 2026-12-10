@@ -116,6 +116,6 @@ function Dashboard(){
  <button className="btn" disabled={busy||loading}>Approve synthetic grant</button></form></details>
  <section className="card" aria-label="Research grants">{grants.length===0?<p className="empty">No approved research projects.</p>:grants.map(g=><div className="record" key={g.id}><div><div className="record-title">{g.projectName}</div><div className="record-meta">{g.authSubject} · {g.active?'Active':'Revoked'} · {new Date(g.expiresAt).toLocaleDateString()}</div></div>
  <button className="btn secondary" disabled={busy} onClick={()=>request(`/admin/research-grants/${g.id}/status`,'PATCH',{active:!g.active})}>{g.active?'Revoke':'Restore'}</button></div>)}</section>
- <div className="notice warning">Demo-only governance: hospital enrollment and Keycloak staff provisioning must be performed separately. Administrative privileges never include clinical records.</div>
+ <div className="notice warning">Hospital applications require network approval before activation. Administrative privileges never include clinical records.</div>
  </Shell>;
 }

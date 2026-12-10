@@ -11,12 +11,22 @@ import { randomUUID } from 'node:crypto';
 import { ApiExceptionFilter } from './common/filters/api-exception.filter';
 import type { Request, Response, NextFunction } from 'express';
 import { configuredHttpBase, parseCorsOrigins, parseListenPort, requiredConfig } from '@lhc/shared/runtime-config';
+import { hex32Pattern } from '@lhc/shared/midnight-consent';
+import { keyBytes } from '@lhc/shared/nic';
 
 async function main() {
   requiredConfig('DATABASE_URL');
   const production = process.env.NODE_ENV === 'production';
   if (production && process.env.CONSENT_MODE === 'local-demo')
     throw new Error('local-demo consent mode prohibited in production');
+  if (process.env.CONSENT_MODE === 'midnight') {
+    if (!hex32Pattern.test(requiredConfig('MIDNIGHT_CONTRACT_ADDRESS')) || !hex32Pattern.test(requiredConfig('MIDNIGHT_VERIFIER_TOKEN')))
+      throw new Error('Configure the Midnight contract address and verifier token');
+    configuredHttpBase(requiredConfig('MIDNIGHT_VERIFIER_URL'), 'MIDNIGHT_VERIFIER_URL');
+    const index = keyBytes(process.env.NIC_LOOKUP_KEY, 'NIC_LOOKUP_KEY');
+    if (index.equals(keyBytes(process.env.NIC_ENCRYPTION_KEY, 'NIC_ENCRYPTION_KEY')))
+      throw new Error('NIC storage requires independent encryption and index keys');
+  }
   configuredHttpBase(requiredConfig('OIDC_ISSUER'), 'OIDC_ISSUER', production, true);
   if (process.env.OIDC_JWKS_URL) configuredHttpBase(requiredConfig('OIDC_JWKS_URL'), 'OIDC_JWKS_URL', production, true);
   requiredConfig('OIDC_AUDIENCE');

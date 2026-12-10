@@ -43,6 +43,7 @@ export class ActivateAccountDto {
 }
 
 export class PatientIdentityDto {
+  @optional() @IsString() @Length(1, 32) nic?: string;
   @trim() @IsString() @Length(1, 120) @text() givenName!: string;
   @trim() @IsString() @Length(1, 120) @text() familyName!: string;
   @Matches(/^\d{4}-\d{2}-\d{2}$/) dateOfBirth!: string;
@@ -50,6 +51,7 @@ export class PatientIdentityDto {
 }
 
 export class RegisterPatientDto extends PatientIdentityDto {
+  @optional() @IsString() @Length(1, 32) alternateNic?: string;
   @Equals(true) identityVerified!: boolean;
   @optional() @trim() @IsEmail() @MaxLength(254) email?: string;
   @optional() @IsIn(['female', 'male', 'other', 'unknown']) gender?: string;
@@ -57,6 +59,16 @@ export class RegisterPatientDto extends PatientIdentityDto {
   @optional() @IsUUID() existingPatientId?: string;
   @optional() @Matches(/^[a-f0-9]{64}$/) reviewKey?: string;
   @optional() @IsIn(['SHARED_CONTACT', 'DIFFERENT_VERIFIED_IDENTITY']) distinctReason?: string;
+}
+
+export class NicLookupDto {
+  @IsString() @Length(1, 32) nic!: string;
+}
+
+export class VerifyNicDto extends NicLookupDto {
+  @Equals(true) identityVerified!: boolean;
+  @optional() @IsString() @Length(1, 32) alternateNic?: string;
+  @optional() @Matches(/^\d{4}-\d{2}-\d{2}$/) dateOfBirth?: string;
 }
 
 export class UpdateRecordDto {

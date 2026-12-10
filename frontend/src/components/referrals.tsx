@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/auth';
 import { statusLabel } from '@/lib/display-labels';
-import { TextField } from './onboarding-fields';
 import { addPage, pagePath, useWorkflow, type ResultPage } from './workflow-state';
 
 type Hospital = { id: string; name: string };
@@ -47,8 +46,9 @@ export function Referrals({ patientId }: { patientId?: string }) {
     {saved && <p className="notice" role="status">{saved}</p>}
     {!patientView && <form onSubmit={event => {
       event.preventDefault();
+      if (!patientId) return;
       const form = event.currentTarget;
-      const values = Object.fromEntries(new FormData(form));
+      const values = { ...Object.fromEntries(new FormData(form)), patientId };
       const body = JSON.stringify(values);
       if (retry.current?.body !== body) retry.current = { body, id: crypto.randomUUID() };
       void run(async () => {
@@ -59,20 +59,19 @@ export function Referrals({ patientId }: { patientId?: string }) {
         await load();
       });
     }}><div className="form-grid">
-      <TextField label="Patient UUID" key={patientId} name="patientId" defaultValue={patientId} required />
       <label className="field">Destination hospital<select className="input" name="destinationHospitalId" required>
         <option value="">Select hospital</option>{hospitals.map(hospital => <option key={hospital.id} value={hospital.id}>{hospital.name}</option>)}
       </select></label>
       <label className="field">Referral category<select className="input" name="category">
         <option value="CONSULTATION">Consultation</option><option value="FOLLOW_UP">Follow-up</option><option value="TRANSFER">Transfer</option>
       </select></label>
-    </div><button className="btn" disabled={pending || !hospitals.length}>Create referral</button></form>}
+    </div>{!patientId && <p className="muted">Find a patient by NIC first.</p>}
+      <button className="btn" disabled={pending || !hospitals.length || !patientId}>Create referral</button></form>}
     {!page && pending && <p role="status">Loading referrals…</p>}
     {page?.items.length === 0 && <p className="empty">No referrals to display.</p>}
     {page?.items.map(row => <article className="record" key={row.id}>
       <div><strong>{row.source.name} → {row.destination.name}</strong>
         <p className="record-meta">{statusLabel(row.category)} · {statusLabel(row.status)} · {new Date(row.createdAt).toLocaleDateString()}</p>
-        {!patientView && <p className="record-meta">{row.patientId}</p>}
       </div>
       <div className="actions">
         {patientView && row.status === 'PATIENT_REVIEW' && <>

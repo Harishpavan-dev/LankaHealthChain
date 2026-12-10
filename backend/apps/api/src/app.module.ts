@@ -5,6 +5,7 @@ import { HealthController } from './health.controller';
 import { DirectoryController } from './modules/directory.controller';
 import { AccessController } from './modules/access.controller';
 import { AccessService } from './modules/access.service';
+import { MidnightConsentService } from './modules/midnight-consent.service';
 import { RecordsController } from './modules/records.controller';
 import { RecordsService } from './modules/records.service';
 import { CreateRecordController } from './modules/create-record.controller';
@@ -24,6 +25,7 @@ import { HospitalRegistryController } from './modules/onboarding.controller';
 import { AccountSetupController } from './modules/account-setup.controller';
 import { OnboardingService } from './modules/onboarding.service';
 import { KeycloakAdminService } from './security/keycloak-admin.service';
+import { InvitationMailerService } from './security/invitation-mailer.service';
 import { PatientsController } from './modules/patients.controller';
 import { PatientsService } from './modules/patients.service';
 import { RecordSourceService } from './modules/record-source.service';
@@ -36,6 +38,6 @@ import { ResearchRequestsController } from './modules/research-requests.controll
 @Module({
  imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]), DbModule],
  controllers: [HealthController, DirectoryController, AccessController, RecordsController, CreateRecordController,AdminController,VerificationController,HospitalAdminController,SecurityAuditController,ResearchController, HospitalRegistryController, AccountSetupController, PatientsController, HospitalOperationsController, ReferralsController, PatientExperienceController, InvestigationsController, ResearchRequestsController, CardanoController],
- providers: [AccessService, RecordsService, CreateRecordService,HospitalAdminService,SecurityAuditService,ResearchService, OnboardingService, KeycloakAdminService, PatientsService, RecordSourceService, ReferralsService, CardanoService],
+ providers: [AccessService, MidnightConsentService, RecordsService, CreateRecordService,HospitalAdminService,SecurityAuditService,ResearchService, OnboardingService, KeycloakAdminService, InvitationMailerService, PatientsService, RecordSourceService, ReferralsService, CardanoService],
 })
 export class AppModule {}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Gate, Metric, Shell } from '@/components/portal';
 import { api } from '@/lib/auth';
+import { signedDecision } from '@/lib/consent-device';
 import { resourceLabel, statusLabel } from '@/lib/display-labels';
 import { PatientServices } from '@/components/patient-services';
 import { Referrals } from '@/components/referrals';
@@ -17,8 +18,10 @@ type AccessRequest = {
   decisionDeadlineAt: string;
   requestedDurationMinutes: number;
   doctor: { displayName: string; hospital: { name: string } };
+  sourceHospital?: { name: string };
+  verificationMode: string;
 };
-type Consent = { id: string; status: string; expiresAt: string; allowedTypes: string[] };
+type Consent = { id: string; status: string; expiresAt: string; allowedTypes: string[]; midnightScope?: string; midnightProofRef?: string };
 type Timeline = { id: string; resourceType: string; recordVersion: number; anchorStatus: string; createdAt: string; hospital: { name: string } };
 type TimelineView = 'latest' | 'all';
 type AuditEvent = { id: string; action: string; outcome: string; createdAt: string; hospital?: { name: string } | null; purpose?: string };
@@ -109,12 +112,13 @@ function Dashboard() {
     return () => controller.abort();
   }, []);
 
-  async function post(path: string, message: string) {
+  async function post(path: string, message: string, signing?: { id: string; action: 'grant' | 'revoke' }) {
     setBusy(true);
     setError('');
     setSuccess('');
     try {
-      await api(path, { method: 'POST' });
+      const decision = signing && await signedDecision(signing.id, signing.action);
+      await api(path, { method: 'POST', body: decision && JSON.stringify(decision) });
       setSuccess(message);
       await refresh();
     } catch (error) {
@@ -153,9 +157,15 @@ function Dashboard() {
         <div className="record-meta">{statusLabel(request.purpose)} · {request.requestedTypes.map(resourceLabel).join(', ')}</div>
         <div className="record-meta">Approve by {new Date(request.decisionDeadlineAt).toLocaleString()}</div>
         <div className="record-meta">Access duration {request.requestedDurationMinutes} minutes</div>
+        {request.sourceHospital && <div className="record-meta">Source hospital {request.sourceHospital.name}</div>}
+        {request.verificationMode === 'MIDNIGHT' && <div className="record-meta">Use this browser to approve and revoke access.</div>}
       </div>
       <div className="actions">
-        <button className="btn" disabled={busy || refreshing} onClick={() => post(`/access-requests/${request.id}/approve`, 'Access request approved.')}>Approve</button>
+        <button className="btn" disabled={busy || refreshing} onClick={() => {
+          const sign = request.verificationMode === 'MIDNIGHT';
+          void post(`/access-requests/${request.id}/approve`, sign ? 'Approval signed. Waiting for Midnight confirmation.' :
+            'Access request approved.', sign ? { id: request.id, action: 'grant' } : undefined);
+        }}>Approve</button>
         <button className="btn danger" disabled={busy || refreshing} onClick={() => post(`/access-requests/${request.id}/reject`, 'Access request rejected.')}>Reject</button>
       </div>
     </div>)}
@@ -278,7 +288,9 @@ function Dashboard() {
                 <div className="actions">
                   <span className="pill" data-tone={status === 'ACTIVE' ? 'success' : undefined}>{statusLabel(status)}</span>
                   {status === 'ACTIVE' && <button className="btn danger" disabled={busy || refreshing} onClick={() => {
-                    if (window.confirm('Revoke this record access consent?')) void post(`/consents/${consent.id}/revoke`, 'Consent revoked.');
+                    if (window.confirm('Revoke this record access consent?')) void post(`/consents/${consent.id}/revoke`,
+                      consent.midnightScope ? 'Access blocked. Waiting for Midnight revocation confirmation.' : 'Consent revoked.',
+                      consent.midnightScope ? { id: consent.id, action: 'revoke' } : undefined);
                   }}>Revoke</button>}
                 </div>
               </div>;

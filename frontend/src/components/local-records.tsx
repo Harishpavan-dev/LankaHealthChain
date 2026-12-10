@@ -29,9 +29,7 @@ function readAttachment(file: File): Promise<string> {
   });
 }
 
-export function LocalRecords({ patientId, idPattern, onPatientChange }: {
-  patientId: string; idPattern: string; onPatientChange: (id: string) => void;
-}) {
+export function LocalRecords({ patientId }: { patientId: string }) {
   const [page, setPage] = useState<{ patientId: string; data: RecordPage } | null>(null);
   const [selected, setSelected] = useState<RecordDetail | null>(null);
   const [profile, setProfile] = useState<PatientSummary | null>(null);
@@ -118,9 +116,8 @@ export function LocalRecords({ patientId, idPattern, onPatientChange }: {
         await load(patientId);
       });
     }}>
-      <TextField label="Patient ID" required pattern={idPattern} value={patientId} disabled={busy}
-        onChange={event => { resetEditor(); onPatientChange(event.target.value); }} />
-      <button className="btn secondary" disabled={busy}>{busy ? 'Working…' : 'Load my records for this patient'}</button>
+      {!patientId && <p className="muted">Find a patient by NIC first.</p>}
+      <button className="btn secondary" disabled={busy || !patientId}>{busy ? 'Working…' : 'Load my records for this patient'}</button>
     </form>
     {profile?.id === patientId && <p className="field">
       <strong>{profile.displayName}</strong>{profile.dateOfBirth && ` · Born ${profile.dateOfBirth.slice(0, 10)}`}

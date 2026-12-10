@@ -4,6 +4,10 @@
   "loginTheme": "lankahealthchain",
   "enabled": true,
   "sslRequired": "none",
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "bruteForceProtected": true,
   "registrationAllowed": false,
   "roles": {
     "realm": [

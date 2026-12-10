@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createPrismaClient } from '../src/client';
 import { createCommitment } from '../../shared/src/crypto';
+import { keyBytes, maskNic, nicFamily, nicIndex, sealNic } from '../../shared/src/nic';
 
 const hospitalIds = {
  northern:'a1111111-1111-4111-8111-111111111111',
@@ -25,8 +26,31 @@ async function main(){
    }
    await db.patient.upsert({where:{id:patientId},update:{},
      create:{id:patientId,authSubject:'11111111-1111-4111-8111-111111111111',displayName:'Arun (Synthetic Patient)'}});
+   if (process.env.NIC_LOOKUP_KEY && process.env.NIC_ENCRYPTION_KEY) {
+     const indexKey = keyBytes(process.env.NIC_LOOKUP_KEY, 'NIC_LOOKUP_KEY');
+     const encryptionKey = keyBytes(process.env.NIC_ENCRYPTION_KEY, 'NIC_ENCRYPTION_KEY');
+     if (indexKey.equals(encryptionKey)) throw new Error('NIC keys must be independent');
+     // Fictional identifiers for the existing synthetic demo account only.
+     const oldNic = '902230000V';
+     const newNic = nicFamily(oldNic, '1990');
+     const familyIndex = nicIndex(newNic, 'family', indexKey);
+     await db.$transaction(async tx => {
+       const patient = await tx.patient.findUniqueOrThrow({ where: { id: patientId } });
+       if (patient.authSubject !== '11111111-1111-4111-8111-111111111111' ||
+           (patient.nicFamilyIndex && patient.nicFamilyIndex !== familyIndex))
+         throw new Error('Existing patient differs from synthetic demo identity');
+       await tx.patient.update({ where: { id: patientId }, data: {
+         nicFamilyIndex: familyIndex, dateOfBirth: new Date('1990-08-11T00:00:00Z'),
+         email: process.env.LHC_DEMO_PATIENT_EMAIL?.toLowerCase() || 'patient@example.invalid',
+       } });
+       await tx.patientNic.createMany({ skipDuplicates: true, data: [oldNic, newNic].map(nic => ({
+         lookupIndex: nicIndex(nic, 'verified', indexKey), patientId, format: nic.length === 10 ? 'OLD' : 'NEW',
+         ciphertext: sealNic(nic, patientId, encryptionKey), masked: maskNic(nic), verifiedBy: 'synthetic-fixture',
+       })) });
+     });
+   }
    await db.doctor.upsert({where:{id:doctorId},update:{},
-     create:{id:doctorId,authSubject:'22222222-2222-4222-8222-222222222222',displayName:'Demo Doctor 02',hospitalId:hospitalIds.venus,active:true,verified:true}});
+     create:{id:doctorId,authSubject:'22222222-2222-4222-8222-222222222222',displayName:'Dr. Anjali (Synthetic Doctor)',hospitalId:hospitalIds.venus,active:true,verified:true}});
    for(const code of Object.keys(hospitalIds) as Array<keyof typeof hospitalIds>) {
      await db.patientIdentityMap.upsert({where:{patientId_hospitalId:{patientId,hospitalId:hospitalIds[code]}},
        update:{},create:{patientId,hospitalId:hospitalIds[code],localPatientRef:localRef[code]}});

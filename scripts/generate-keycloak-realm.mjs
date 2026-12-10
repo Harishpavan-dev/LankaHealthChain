@@ -35,6 +35,21 @@ const provisionerId=env.KEYCLOAK_PROVISIONER_CLIENT_ID || 'lhc-provisioner';
 realm.loginWithEmailAllowed=true;
 realm.duplicateEmailsAllowed=false;
 realm.bruteForceProtected=true;
+realm.resetPasswordAllowed=true;
+
+// Keycloak sends reset-credentials messages itself. Keep SMTP credentials in
+// the generated, ignored realm import rather than exposing them to the browser.
+const smtpHost=env.SMTP_HOST?.trim();
+const smtpFrom=env.SMTP_FROM?.trim();
+if(smtpHost && smtpFrom){
+ const username=env.SMTP_USERNAME?.trim() || '';
+ const password=env.SMTP_PASSWORD?.trim() || '';
+ const implicitTls=env.SMTP_IMPLICIT_TLS==='true';
+ const localTest=env.SMTP_LOCAL_TEST==='true';
+ realm.smtpServer={host:smtpHost,port:String(env.SMTP_PORT || (implicitTls ? '465' : '25')),from:smtpFrom,
+  fromDisplayName:'LankaHealthChain',ssl:implicitTls?'true':'false',starttls:localTest?'false':implicitTls?'false':'true',
+  auth:username && password?'true':'false',...(username?{user:username}:{}),...(password?{password}: {})};
+}
 realm.clients.push({
  clientId:provisionerId,enabled:true,protocol:'openid-connect',publicClient:false,
  clientAuthenticatorType:'client-secret',secret:required('KEYCLOAK_PROVISIONER_CLIENT_SECRET'),
@@ -44,6 +59,21 @@ realm.users.push({
  username:`service-account-${provisionerId}`,enabled:true,serviceAccountClientId:provisionerId,
  clientRoles:{'realm-management':['manage-users','view-realm']},
 });
+if (env.CONSENT_KEYCLOAK_CLIENT_SECRET) {
+ const clientId=env.CONSENT_KEYCLOAK_CLIENT_ID || 'lhc-consent-email';
+ realm.clients.push({
+  clientId,enabled:true,protocol:'openid-connect',publicClient:false,clientAuthenticatorType:'client-secret',
+  secret:required('CONSENT_KEYCLOAK_CLIENT_SECRET'),serviceAccountsEnabled:true,
+  standardFlowEnabled:false,directAccessGrantsEnabled:false,
+ });
+ realm.users.push({username:`service-account-${clientId}`,enabled:true,serviceAccountClientId:clientId,
+  clientRoles:{'realm-management':['view-users']}});
+}
+if (env.LHC_DEMO_PATIENT_EMAIL) {
+ const email=env.LHC_DEMO_PATIENT_EMAIL.trim().toLowerCase();
+ if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) throw Error('Invalid synthetic demo mailbox');
+ realm.users.find(user=>user.username==='patient').email=email;
+}
 const accountVars={
  patient:'LHC_DEMO_PATIENT_PASSWORD',
  doctor:'LHC_DEMO_DOCTOR_PASSWORD',
@@ -64,6 +94,20 @@ for(const user of realm.users){
  for(const credential of user.credentials||[]){
   if(credential.type==='password')credential.value=password;
  }
+}
+if (process.argv.includes('--midnight-fixtures')) {
+ const patient=realm.users.find(user=>user.username==='patient');
+ const doctor=realm.users.find(user=>user.username==='doctor');
+ const password=required('LHC_SYNTHETIC_PASSWORD');
+ if (password.length<24) throw Error('LHC_SYNTHETIC_PASSWORD is too short');
+ patient.email='arun.midnight@example.invalid';
+ for(const user of [patient,doctor]) user.credentials=[{type:'password',value:password,temporary:false}];
+ realm.users.push({
+  ...doctor,id:'22333333-3333-4333-8333-333333333333',username:'northern-doctor',
+  email:'northern-doctor@example.invalid',firstName:'Kavitha',lastName:'Demo',
+ },{
+  ...patient,id:'11222222-2222-4222-8222-222222222222',username:'other-patient',email:'other-patient@example.invalid',
+ });
 }
 if(displayPasswords){
  const entries=Object.entries(accountVars).map(([username,key])=>{

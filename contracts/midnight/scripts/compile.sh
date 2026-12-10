@@ -7,11 +7,12 @@ if ! command -v compact >/dev/null 2>&1; then
   exit 2
 fi
 VER="$(compact compile --version)"
-if [[ "$VER" != *"0.36.1"* ]]; then
-  echo "Expected Ledger 9 Compact toolchain 0.36.1, found: $VER" >&2
-  echo 'Run: compact update 0.36.1' >&2
+if [[ "$VER" != 0.37.0* ]]; then
+  echo "Expected Ledger 9 Compact toolchain 0.37.0, found: $VER" >&2
+  echo 'Run: compact update 0.37.0' >&2
   exit 2
 fi
-mkdir -p contracts/midnight/managed/medical-consent
-compact compile contracts/midnight/compact/medical-consent.compact contracts/midnight/managed/medical-consent
+directory="${MIDNIGHT_ARTIFACT_DIR:-backend/apps/worker/managed/medical-consent}"
+mkdir -p "$directory"
+compact compile contracts/midnight/compact/medical-consent.compact "$directory"
 printf 'Contract generated locally. NO testnet transaction/deployment has occurred.\n'

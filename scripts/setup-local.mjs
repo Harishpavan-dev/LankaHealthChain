@@ -8,9 +8,17 @@ const target = new URL('../.env', import.meta.url);
 const importFile = new URL('../private/keycloak-import/lankahealthchain-realm.json', import.meta.url);
 const hasEnv = existsSync(target);
 let provisionerAdded = false;
+const nicKeys = {
+  NIC_LOOKUP_KEY: 'CHANGE_NIC_LOOKUP_KEY_32_BYTES_HEX',
+  NIC_ENCRYPTION_KEY: 'CHANGE_NIC_ENCRYPTION_KEY_32_BYTES_HEX',
+};
 
 if (hasEnv) {
   console.log('Reusing existing .env.');
+  const existing = readFileSync(target, 'utf8');
+  for (const key of Object.keys(nicKeys)) {
+    if (!new RegExp(`^${key}=`, 'm').test(existing)) appendFileSync(target, `\n${key}=${randomBytes(32).toString('hex')}\n`);
+  }
   if (!/^KEYCLOAK_PROVISIONER_CLIENT_SECRET=\S+/m.test(readFileSync(target, 'utf8'))) {
     appendFileSync(target, `\nKEYCLOAK_PROVISIONER_CLIENT_SECRET=${randomBytes(32).toString('hex')}\n`);
     provisionerAdded = true;
@@ -18,6 +26,7 @@ if (hasEnv) {
 } else {
   let env = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
   const secrets = {
+    ...Object.fromEntries(Object.values(nicKeys).map(placeholder => [placeholder, randomBytes(32).toString('hex')])),
     CHANGE_BOOTSTRAP_DB_PASSWORD: randomBytes(24).toString('hex'),
     CHANGE_KEYCLOAK_ADMIN_PASSWORD: randomBytes(24).toString('hex'),
     CHANGE_PROVISIONER_CLIENT_SECRET: randomBytes(32).toString('hex'),

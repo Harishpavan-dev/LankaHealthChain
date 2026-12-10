@@ -48,6 +48,13 @@ services:
       LHC_DEMO_RESEARCH_MODE: ${RESEARCH_MODE:-}
       LHC_PUBLIC_DEMO_PASSWORD: ${EC2_PUBLIC_DEMO_PASSWORD:-}
       LHC_CARDANO_OPERATOR_SUBJECTS: ${CARDANO_OPERATOR_SUBJECTS:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_IMPLICIT_TLS: ${SMTP_IMPLICIT_TLS:-true}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_LOCAL_TEST: ${SMTP_LOCAL_TEST:-false}
     volumes:
       - keycloak_data:/opt/keycloak/data
       - ../../private/keycloak-import:/opt/keycloak/data/import:ro
@@ -158,18 +165,30 @@ services:
       HOSPITAL_NORTHERN_URL: http://hospital-northern:${HOSPITAL_NORTHERN_PORT:-4101}
       HOSPITAL_JAFFNA_URL: http://hospital-jaffna:${HOSPITAL_JAFFNA_PORT:-4102}
       HOSPITAL_VENUS_URL: http://hospital-venus:${HOSPITAL_VENUS_PORT:-4103}
-      OIDC_JWKS_URL: http://keycloak:8080/auth/realms/${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}/protocol/openid-connect/certs
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/auth/realms/${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}/protocol/openid-connect/certs}
       OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC issuer}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-lhc-api}
-      KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/auth/realms/${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}
+      KEYCLOAK_INTERNAL_ISSUER: ${KEYCLOAK_INTERNAL_ISSUER:-http://keycloak:8080/auth/realms/${NEXT_PUBLIC_OIDC_REALM:-lankahealthchain}}
       LHC_BROWSER_OIDC_CLIENT_ID: ${NEXT_PUBLIC_OIDC_CLIENT_ID:-lhc-web}
       KEYCLOAK_PROVISIONER_CLIENT_ID: ${KEYCLOAK_PROVISIONER_CLIENT_ID:-lhc-provisioner}
       KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?Set provisioner secret}
       KEYCLOAK_REQUIRE_STAFF_TOTP: ${KEYCLOAK_REQUIRE_STAFF_TOTP:-false}
       WEB_BASE_URL: ${WEB_BASE_URL:?Set frontend origin}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_IMPLICIT_TLS: ${SMTP_IMPLICIT_TLS:-false}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_LOCAL_TEST: ${SMTP_LOCAL_TEST:-false}
       DEFAULT_PHONE_COUNTRY_CODE: ${DEFAULT_PHONE_COUNTRY_CODE:-94}
       ACCOUNT_INVITATION_TTL_MINUTES: ${ACCOUNT_INVITATION_TTL_MINUTES:-1440}
       CONSENT_MODE: ${CONSENT_MODE:-local-demo}
+      NIC_LOOKUP_KEY: ${NIC_LOOKUP_KEY:-}
+      NIC_ENCRYPTION_KEY: ${NIC_ENCRYPTION_KEY:-}
+      MIDNIGHT_CONTRACT_ADDRESS: ${MIDNIGHT_CONTRACT_ADDRESS:-}
+      MIDNIGHT_VERIFIER_URL: http://consent-worker:4300
+      MIDNIGHT_VERIFIER_TOKEN: ${MIDNIGHT_VERIFIER_TOKEN:-}
       RESEARCH_MODE: ${RESEARCH_MODE:-synthetic-demo}
       BLOCKFROST_PREPROD_PROJECT_ID: ${BLOCKFROST_PREPROD_PROJECT_ID:-}
       KOIOS_PREPROD_API_TOKEN: ${KOIOS_PREPROD_API_TOKEN:-}
@@ -250,6 +269,49 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  midnight-proof-server:
+    image: midnightntwrk/proof-server:9.0.2
+    profiles: ['midnight']
+    restart: unless-stopped
+
+  consent-worker:
+    <<: *backend-image
+    profiles: ['midnight']
+    command: ['node', 'backend/apps/worker/dist/consent-worker.js']
+    stop_grace_period: 150s
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://lhc_core:${LHC_CORE_DB_PASSWORD:?Set core DB password}@postgres:5432/lankahealthchain_core
+      MIDNIGHT_VERIFIER_HOST: 0.0.0.0
+      MIDNIGHT_VERIFIER_TOKEN: ${MIDNIGHT_VERIFIER_TOKEN:-}
+      MIDNIGHT_NETWORK: ${MIDNIGHT_NETWORK:-preprod}
+      MIDNIGHT_RPC_HTTP: ${MIDNIGHT_RPC_HTTP:-}
+      MIDNIGHT_RPC_WS: ${MIDNIGHT_RPC_WS:-}
+      MIDNIGHT_INDEXER_HTTP: ${MIDNIGHT_INDEXER_HTTP:-}
+      MIDNIGHT_INDEXER_WS: ${MIDNIGHT_INDEXER_WS:-}
+      MIDNIGHT_CONTRACT_ADDRESS: ${MIDNIGHT_CONTRACT_ADDRESS:-}
+      MIDNIGHT_ISSUER_SECRET: ${MIDNIGHT_ISSUER_SECRET:-}
+      MIDNIGHT_WALLET_SEED: ${MIDNIGHT_WALLET_SEED:-}
+      MIDNIGHT_PROOF_URL: ${MIDNIGHT_PROOF_URL:-http://midnight-proof-server:6300}
+      CONSENT_APPROVAL_ORIGIN: ${CONSENT_APPROVAL_ORIGIN:-}
+      CONSENT_EMAIL_TOKEN_KEY: ${CONSENT_EMAIL_TOKEN_KEY:-}
+      CONSENT_KEYCLOAK_ISSUER: ${CONSENT_KEYCLOAK_ISSUER:-http://keycloak:8080/auth/realms/lankahealthchain}
+      CONSENT_KEYCLOAK_CLIENT_ID: ${CONSENT_KEYCLOAK_CLIENT_ID:-lhc-consent-email}
+      CONSENT_KEYCLOAK_CLIENT_SECRET: ${CONSENT_KEYCLOAK_CLIENT_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_IMPLICIT_TLS: ${SMTP_IMPLICIT_TLS:-false}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    volumes:
+      - ../../backend/apps/worker/managed/medical-consent:/workspace/backend/apps/worker/managed/medical-consent:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      midnight-proof-server:
+        condition: service_started
 
   frontend:
     image: lhc-frontend:ec2

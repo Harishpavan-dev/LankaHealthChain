@@ -251,7 +251,7 @@
         ],
         "operationId": "createAccessRequest",
         "summary": "Create scoped access request",
-        "description": "Patient approval deadline is 24h. This does not grant consent. Optional Idempotency-Key deduplicates retries across API replicas; reuse with different body returns 409.",
+        "description": "The selected verified doctor assignment identifies the receiving hospital. Midnight mode requires the source hospital, verified NIC enrollment, and an Idempotency-Key.",
         "x-required-role": "verified-doctor",
         "responses": {
           "201": {
@@ -1387,8 +1387,8 @@
           "Consent"
         ],
         "operationId": "approveAccessRequest",
-        "summary": "Approve synthetic local-demo request",
-        "description": "LOCAL_DEMO_NOT_MIDNIGHT only; fails closed if consent mode is not local-demo. Not a ZK proof.",
+        "summary": "Approve scoped access from the patient account",
+        "description": "Midnight mode requires the patient-device signature and confirms the grant asynchronously. An email decision atomically consumes the supplied token.",
         "x-required-role": "patient",
         "responses": {
           "201": {
@@ -1487,7 +1487,32 @@
               "format": "uuid"
             }
           }
-        ]
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  },
+                  "expiresAt": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "signature": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{128}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/access-requests/{id}/reject": {
@@ -1596,7 +1621,24 @@
               "format": "uuid"
             }
           }
-        ]
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/consents/{id}/revoke": {
@@ -1606,7 +1648,7 @@
         ],
         "operationId": "revokeConsent",
         "summary": "Revoke future record accesses",
-        "description": "Previously exported files cannot be remotely deleted.",
+        "description": "Midnight revocation blocks access as soon as the signed decision is accepted and is queued for ledger confirmation.",
         "x-required-role": "patient",
         "responses": {
           "201": {
@@ -1705,7 +1747,32 @@
               "format": "uuid"
             }
           }
-        ]
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  },
+                  "expiresAt": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "signature": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{128}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/records": {
@@ -7691,6 +7758,634 @@
           }
         }
       }
+    },
+    "/patients/nic-lookup": {
+      "post": {
+        "operationId": "lookupNicAsDoctor",
+        "summary": "Find an enrolled patient by verified NIC",
+        "x-required-role": "verified-doctor",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32,
+                    "description": "Sri Lankan NIC. Submit in the HTTPS request body."
+                  }
+                },
+                "required": [
+                  "nic"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "patientId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "maskedNic": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Scope or role denied"
+          },
+          "404": {
+            "description": "No accessible result"
+          },
+          "409": {
+            "description": "Request or decision is no longer valid"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "A required dependency is unavailable"
+          }
+        }
+      }
+    },
+    "/hospital-admin/hospitals/{code}/patients/nic-lookup": {
+      "post": {
+        "operationId": "lookupNicAsStaff",
+        "summary": "Find an enrolled patient by verified NIC",
+        "x-required-role": "hospital_admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32,
+                    "description": "Sri Lankan NIC. Submit in the HTTPS request body."
+                  }
+                },
+                "required": [
+                  "nic"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "patientId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "maskedNic": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Scope or role denied"
+          },
+          "404": {
+            "description": "No accessible result"
+          },
+          "409": {
+            "description": "Request or decision is no longer valid"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "A required dependency is unavailable"
+          }
+        }
+      }
+    },
+    "/hospital-admin/hospitals/{code}/patients/{id}/verify-nic": {
+      "post": {
+        "operationId": "verifyPatientNic",
+        "summary": "Verify NIC evidence for an enrolled patient",
+        "x-required-role": "hospital_admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32,
+                    "description": "Sri Lankan NIC. Submit in the HTTPS request body."
+                  },
+                  "alternateNic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32,
+                    "description": "Sri Lankan NIC. Submit in the HTTPS request body."
+                  },
+                  "identityVerified": {
+                    "const": true
+                  },
+                  "dateOfBirth": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                },
+                "required": [
+                  "nic",
+                  "identityVerified"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "maskedNic": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Scope or role denied"
+          },
+          "404": {
+            "description": "No accessible result"
+          },
+          "409": {
+            "description": "Request or decision is no longer valid"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "A required dependency is unavailable"
+          }
+        }
+      }
+    },
+    "/hospital-admin/hospitals/{code}/consent-activity": {
+      "get": {
+        "operationId": "hospitalConsentActivity",
+        "summary": "View hospital-scoped consent and record access activity",
+        "x-required-role": "hospital_admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Scope or role denied"
+          },
+          "404": {
+            "description": "No accessible result"
+          },
+          "409": {
+            "description": "Request or decision is no longer valid"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "A required dependency is unavailable"
+          }
+        }
+      }
+    },
+    "/consent-links/review": {
+      "post": {
+        "operationId": "reviewConsentLink",
+        "summary": "Review an unused approval link as the signed-in patient",
+        "x-required-role": "patient",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Scope or role denied"
+          },
+          "404": {
+            "description": "No accessible result"
+          },
+          "409": {
+            "description": "Request or decision is no longer valid"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "A required dependency is unavailable"
+          }
+        }
+      }
+    },
+    "/patients/me/consent-device": {
+      "post": {
+        "operationId": "enrollConsentDevice",
+        "summary": "Enroll a patient-held signing key with proof of possession",
+        "x-required-role": "patient",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "publicKey": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "signature": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{128}$"
+                  }
+                },
+                "required": [
+                  "publicKey",
+                  "signature"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Scope or role denied"
+          },
+          "404": {
+            "description": "No accessible result"
+          },
+          "409": {
+            "description": "Request or decision is no longer valid"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "A required dependency is unavailable"
+          }
+        }
+      }
+    },
+    "/access-requests/{id}/grant-challenge": {
+      "post": {
+        "operationId": "prepareConsentGrant",
+        "summary": "Get an action-bound Midnight approval message",
+        "x-required-role": "patient",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "expiresAt": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Scope or role denied"
+          },
+          "404": {
+            "description": "No accessible result"
+          },
+          "409": {
+            "description": "Request or decision is no longer valid"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "A required dependency is unavailable"
+          }
+        }
+      }
+    },
+    "/consents/{id}/revoke-challenge": {
+      "post": {
+        "operationId": "prepareConsentRevoke",
+        "summary": "Get an action-bound Midnight revocation message",
+        "x-required-role": "patient",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "expiresAt": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Scope or role denied"
+          },
+          "404": {
+            "description": "No accessible result"
+          },
+          "409": {
+            "description": "Request or decision is no longer valid"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "A required dependency is unavailable"
+          }
+        }
+      }
+    },
+    "/access-requests/{id}/resend": {
+      "post": {
+        "operationId": "resendApprovalEmail",
+        "summary": "Queue a replacement email within resend limits",
+        "x-required-role": "verified-doctor",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Scope or role denied"
+          },
+          "404": {
+            "description": "No accessible result"
+          },
+          "409": {
+            "description": "Request or decision is no longer valid"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "503": {
+            "description": "A required dependency is unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7871,6 +8566,10 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 1440
+          },
+          "sourceHospitalId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "additionalProperties": false,

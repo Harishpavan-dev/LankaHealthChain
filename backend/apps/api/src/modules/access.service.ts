@@ -4,9 +4,19 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { CoreDbService } from '../database/db.service';
 import { Principal } from '../security/jwt.guard';
 import { requireRole } from '../security/roles';
-import { CreateAccessRequestDto } from './access.dto';
+import { ConsentDecisionDto, CreateAccessRequestDto } from './access.dto';
 import { normalizeIdempotencyKey, accessRequestFingerprint } from '@lhc/shared/idempotency';
 import { isDoctorOperational } from '@lhc/shared/doctor-policy';
+import { MidnightConsentService, midnightEnabled } from './midnight-consent.service';
+
+function requestView<T extends { midnightKey: string | null; scopeNonce: string | null; status: string;
+  decisionDeadlineAt: Date; emailCount: number; emailQueuedAt: Date | null }>
+({ midnightKey, scopeNonce: _nonce, emailCount: _count, emailQueuedAt: _queued, ...request }: T) {
+  return { ...request,
+    status: request.status === 'PENDING' && request.decisionDeadlineAt <= new Date() ? 'EXPIRED' : request.status,
+    verificationMode: midnightKey ? 'MIDNIGHT' : 'LOCAL_DEMO_NOT_MIDNIGHT',
+  };
+}
 
 type TimelineReference = {
   id: string;
@@ -19,7 +29,7 @@ type TimelineReference = {
 
 @Injectable()
 export class AccessService {
- constructor(private readonly data: CoreDbService) {}
+ constructor(private readonly data: CoreDbService, private readonly midnight: MidnightConsentService) {}
  private async patient(sub: string) {
    const p = await this.data.db.patient.findUnique({ where: { authSubject: sub } });
    if (!p) throw new NotFoundException('Patient profile not enrolled');
@@ -49,6 +59,10 @@ export class AccessService {
    try {key=normalizeIdempotencyKey(rawKey);} catch {throw new BadRequestException('Invalid Idempotency-Key');}
    const fingerprint=key?accessRequestFingerprint(body):undefined;
    const doctor = await this.registeredDoctor(principal);
+   if (midnightEnabled() && (!key || !body.sourceHospitalId))
+     throw new BadRequestException('Choose a source hospital and provide an Idempotency-Key');
+   if (midnightEnabled() && body.requestedDurationMinutes < 10)
+     throw new BadRequestException('Midnight requests require at least 10 minutes for proving and confirmation');
    // Existing matching retry returns the original request and does not create a
    // duplicate notification/audit event. The unique index protects concurrent replicas.
    const existing=key?await this.data.db.accessRequest.findUnique({
@@ -56,17 +70,28 @@ export class AccessService {
    }):null;
    if(existing){
      if(existing.clientRequestFingerprint!==fingerprint) throw new ConflictException('Idempotency-Key reused for a different request');
-     return existing;
+     return requestView(existing);
    }
    const patient = await this.data.db.patient.findFirst({
-     where: { id: body.patientId, identities: { some: { hospitalId: doctor.hospitalId } } },
+     where: { id: body.patientId, identities: { some: { hospitalId: doctor.hospitalId } },
+       ...(midnightEnabled() ? { nationalIdentities: { some: {} }, authSubject: { not: null }, email: { not: null } } : {}) },
      select: { id: true },
    });
-   if (!patient) throw new NotFoundException('Patient is not enrolled at the treating hospital');
+   if (!patient) throw new NotFoundException('No eligible patient match');
+   if (body.sourceHospitalId) {
+     if (body.sourceHospitalId === doctor.hospitalId)
+       throw new BadRequestException('Select another hospital as the record source');
+     const source = await this.data.db.hospital.findFirst({ where: {
+       id: body.sourceHospitalId, active: true, identities: { some: { patientId: patient.id } },
+     }, select: { id: true } });
+     if (!source) throw new NotFoundException('No eligible records at the selected hospital');
+   }
    try {return await this.data.db.$transaction(async tx => {
      const policy = await tx.networkPolicy.findUnique({ where: { id: 1 }, select: { requestDecisionHours: true } });
      const request = await tx.accessRequest.create({ data: {
        patientId: patient.id, doctorId: doctor.id, purpose: body.purpose,
+       sourceHospitalId: body.sourceHospitalId,
+       ...this.midnight.newRequest(),
        requestedTypes: body.requestedTypes, requestedDurationMinutes: body.requestedDurationMinutes,
        clientRequestKey:key,clientRequestFingerprint:fingerprint,
        decisionDeadlineAt: decisionDeadline(new Date(), policy?.requestDecisionHours),
@@ -76,14 +101,15 @@ export class AccessService {
        hospitalId: doctor.hospitalId, doctorId: doctor.id, requestId: request.id, outcome: 'PENDING',
      }});
      await tx.patientNotification.create({data:{patientId: patient.id, kind:'ACCESS_REQUEST_RECEIVED'}});
-     return request;
+     if (midnightEnabled()) await this.midnight.enqueueEmail(tx, request.id, 'REVIEW', request.emailCount);
+     return requestView(request);
    });} catch(error){
      // Two replicas racing to insert the same key: read the winner.
      if(key && error && typeof error==='object' && (error as {code?:string}).code==='P2002'){
        const winner=await this.data.db.accessRequest.findUnique({
          where:{doctorId_clientRequestKey:{doctorId:doctor.id,clientRequestKey:key}},
        });
-       if(winner?.clientRequestFingerprint===fingerprint) return winner;
+       if(winner && winner.clientRequestFingerprint===fingerprint) return requestView(winner);
        throw new ConflictException('Idempotency-Key reused for a different request');
      }
      throw error;
@@ -91,7 +117,16 @@ export class AccessService {
  }
  async mine(principal: Principal) {
    const doctor = await this.registeredDoctor(principal);
-   return this.data.db.accessRequest.findMany({ where: { doctorId: doctor.id }, orderBy: { createdAt:'desc' }, take:100 });
+   const items = await this.data.db.accessRequest.findMany({ where: { doctorId: doctor.id }, orderBy: { createdAt:'desc' }, take:100,
+     include: { consent: { select: { status: true, expiresAt: true, midnightProofRef: true, midnightRevokeRef: true } } } });
+   return items.map(item => ({
+     ...requestView(item),
+     status: item.status === 'APPROVED' && item.consent && item.consent.expiresAt <= new Date() ? 'EXPIRED' : requestView(item).status,
+   }));
+ }
+ async resend(principal: Principal, id: string) {
+   const doctor = await this.registeredDoctor(principal);
+   return this.midnight.resend(doctor.id, id);
  }
  /** Returns a stable, doctor-scoped keyset page; rejects foreign cursors. */
  async minePage(principal: Principal,rawLimit?:string,rawCursor?:string) {
@@ -107,20 +142,22 @@ export class AccessService {
      where:{doctorId:doctor.id},orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1,
      ...(cursor?{cursor:{id:cursor},skip:1}:{}),
    });
-   return pageResult(items,limit);
+   return pageResult(items.map(requestView),limit);
  }
  async pending(principal: Principal) {
    requireRole(principal, 'patient');
    const patient = await this.patient(principal.sub);
-   return this.data.db.accessRequest.findMany({ where: { patientId: patient.id, status:'PENDING', decisionDeadlineAt:{gt:new Date()} },
-     include: { doctor: { select: { displayName:true, hospital: { select: {name:true} } } } },
+   const requests = await this.data.db.accessRequest.findMany({ where: { patientId: patient.id, status:'PENDING', decisionDeadlineAt:{gt:new Date()} },
+     include: { doctor: { select: { displayName:true, hospital: { select: {name:true} } } }, sourceHospital: { select: { name: true } } },
      orderBy: { createdAt:'desc' }, take: 100 });
+   return requests.map(requestView);
  }
- async approve(principal: Principal, requestId: string) {
+ async approve(principal: Principal, requestId: string, dto: ConsentDecisionDto = {}) {
    requireRole(principal, 'patient');
+   if (midnightEnabled()) return this.midnight.approve(principal, requestId, dto);
    const patient = await this.patient(principal.sub);
    if (process.env.CONSENT_MODE !== 'local-demo')
-     throw new ServiceUnavailableException('Midnight consent integration is not implemented. Fail closed.');
+     throw new ServiceUnavailableException('Consent approval is unavailable');
    return this.data.db.$transaction(async tx => {
      const request = await tx.accessRequest.findUnique({
        where: { id: requestId },
@@ -152,19 +189,28 @@ export class AccessService {
      return { ...consent, verificationMode:'LOCAL_DEMO_NOT_MIDNIGHT' };
    });
  }
- async reject(principal: Principal, requestId: string) {
+ async reject(principal: Principal, requestId: string, dto: ConsentDecisionDto = {}) {
    requireRole(principal,'patient');
    const patient = await this.patient(principal.sub);
    return this.data.db.$transaction(async tx => {
      const updated = await tx.accessRequest.updateMany({ where:{ id:requestId, patientId:patient.id, status:'PENDING', decisionDeadlineAt:{gt:new Date()} }, data:{status:'REJECTED'} });
      if (!updated.count) throw new ConflictException('Pending request not found');
-     await tx.auditEvent.create({ data:{patientId:patient.id,actorSub:principal.sub,requestId,action:'ACCESS_REQUEST_REJECTED',outcome:'DENIED'} });
+     const request = await tx.accessRequest.findUniqueOrThrow({ where: { id: requestId }, include: { doctor: true } });
+     await this.midnight.consumeToken(tx, requestId, dto.token, new Date());
+     if (request.midnightKey) {
+       await this.midnight.enqueueEmail(tx, requestId, 'REJECTED_PATIENT');
+       await this.midnight.enqueueEmail(tx, requestId, 'REJECTED_DOCTOR');
+     }
+     await tx.auditEvent.create({ data:{patientId:patient.id,actorSub:principal.sub,requestId,
+       hospitalId: request.doctor.hospitalId, doctorId: request.doctorId, action:'ACCESS_REQUEST_REJECTED',outcome:'DENIED'} });
      await tx.patientNotification.create({data:{patientId:patient.id,kind:'ACCESS_REQUEST_REJECTED'}});
      return { status:'REJECTED' };
    });
  }
- async revoke(principal: Principal, consentId: string) {
+ async revoke(principal: Principal, consentId: string, dto: ConsentDecisionDto = {}) {
    requireRole(principal,'patient');
+   if (midnightEnabled()) return this.midnight.revoke(principal, consentId, dto);
+   if (process.env.CONSENT_MODE !== 'local-demo') throw new ServiceUnavailableException('Consent revocation is unavailable');
    const patient = await this.patient(principal.sub);
    return this.data.db.$transaction(async tx => {
      const consent = await tx.consent.findUnique({ where:{id:consentId} });

@@ -11,6 +11,8 @@ const realm=JSON.parse(text('infrastructure/keycloak/realm-config/lankahealthcha
 const browser=realm.clients.find(c=>c.clientId==='lhc-web');
 assert(browser&&browser.redirectUris.length===0&&browser.webOrigins.length===0,'Keycloak browser redirects must come from generated private config');
 assert(realm.users.every(u=>(u.credentials||[]).every(c=>c.type!=='password'||String(c.value).startsWith('\${'))),'Keycloak demo passwords must not be hardcoded');
+assert(realm.loginWithEmailAllowed===true&&realm.resetPasswordAllowed===true,'Keycloak email login and password reset must remain enabled');
+assert(realm.duplicateEmailsAllowed===false,'Keycloak must reject duplicate email identities');
 const declared=new Set([...envTemplate.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(m=>m[1]));
 const compose=['infrastructure/docker/compose.yml','infrastructure/docker/compose.app.yml'];
 for(const file of compose){

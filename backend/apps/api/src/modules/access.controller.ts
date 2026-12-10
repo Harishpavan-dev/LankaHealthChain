@@ -4,12 +4,14 @@ import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { JwtGuard, AuthenticatedRequest } from '../security/jwt.guard';
 import { AccessService } from './access.service';
 import { RecordsService } from './records.service';
-import { CreateAccessRequestDto } from './access.dto';
+import { ConsentDecisionDto, ConsentDeviceDto, CreateAccessRequestDto, ReviewConsentLinkDto } from './access.dto';
+import { MidnightConsentService } from './midnight-consent.service';
 
 @ApiTags('access') @ApiBearerAuth() @UseGuards(JwtGuard, ThrottlerGuard)
 @Controller({ version:'1' })
 export class AccessController {
- constructor(private readonly svc: AccessService, private readonly records: RecordsService) {}
+ constructor(private readonly svc: AccessService, private readonly records: RecordsService,
+   private readonly midnight: MidnightConsentService) {}
  @Get('doctors/me/hospitals')
  doctorHospitals(@Req() req: AuthenticatedRequest, @Query('cursor', new ParseUUIDPipe({ optional: true })) cursor?: string) {
    return this.svc.doctorHospitals(req.principal, cursor);
@@ -37,7 +39,20 @@ export class AccessController {
  @Get('audit/me') audit(@Req() req:AuthenticatedRequest) {return this.svc.myAudit(req.principal);}
  @Get('audit/me/page') auditPage(@Req() req:AuthenticatedRequest,
    @Query('limit') limit?:string,@Query('cursor') cursor?:string){return this.svc.auditPage(req.principal,limit,cursor);}
- @Post('access-requests/:id/approve') approve(@Req() req:AuthenticatedRequest,@Param('id',ParseUUIDPipe) id:string) {return this.svc.approve(req.principal,id);}
- @Post('access-requests/:id/reject') reject(@Req() req:AuthenticatedRequest,@Param('id',ParseUUIDPipe) id:string) {return this.svc.reject(req.principal,id);}
- @Post('consents/:id/revoke') revoke(@Req() req:AuthenticatedRequest,@Param('id',ParseUUIDPipe) id:string) {return this.svc.revoke(req.principal,id);}
+ @Post('access-requests/:id/approve') approve(@Req() req:AuthenticatedRequest,@Param('id',ParseUUIDPipe) id:string,
+   @Body() body?: ConsentDecisionDto) {return this.svc.approve(req.principal,id,body);}
+ @Post('access-requests/:id/reject') reject(@Req() req:AuthenticatedRequest,@Param('id',ParseUUIDPipe) id:string,
+   @Body() body?: ConsentDecisionDto) {return this.svc.reject(req.principal,id,body);}
+ @Post('consents/:id/revoke') revoke(@Req() req:AuthenticatedRequest,@Param('id',ParseUUIDPipe) id:string,
+   @Body() body?: ConsentDecisionDto) {return this.svc.revoke(req.principal,id,body);}
+ @Post('access-requests/:id/resend') @Throttle({default:{limit:5,ttl:60000}})
+ resend(@Req() req:AuthenticatedRequest,@Param('id',ParseUUIDPipe) id:string) {return this.svc.resend(req.principal,id);}
+ @Post('consent-links/review') @Throttle({default:{limit:12,ttl:60000}})
+ review(@Req() req:AuthenticatedRequest,@Body() body:ReviewConsentLinkDto) {return this.midnight.review(req.principal,body.token);}
+ @Post('patients/me/consent-device') @Throttle({default:{limit:5,ttl:60000}})
+ enrollDevice(@Req() req:AuthenticatedRequest,@Body() body:ConsentDeviceDto) {return this.midnight.enrollDevice(req.principal,body);}
+ @Post('access-requests/:id/grant-challenge') @Throttle({default:{limit:12,ttl:60000}})
+ grantChallenge(@Req() req:AuthenticatedRequest,@Param('id',ParseUUIDPipe) id:string) {return this.midnight.challenge(req.principal,id,'grant');}
+ @Post('consents/:id/revoke-challenge') @Throttle({default:{limit:12,ttl:60000}})
+ revokeChallenge(@Req() req:AuthenticatedRequest,@Param('id',ParseUUIDPipe) id:string) {return this.midnight.challenge(req.principal,id,'revoke');}
 }

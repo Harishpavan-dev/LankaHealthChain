@@ -34,6 +34,7 @@ model Hospital {
   departments          Department[]
   referralsSent        Referral[]                 @relation("ReferralSource")
   referralsReceived    Referral[]                 @relation("ReferralDestination")
+  consentSourceRequests AccessRequest[]
 
   @@index([active])
   @@index([operationalStatus, id])
@@ -61,6 +62,9 @@ model Patient {
   referrals      Referral[]
   notifications  PatientNotification[]
   auditCases     AuditCase[]
+  nationalIdentities PatientNic[]
+  nicFamilyIndex String? @unique @db.VarChar(64)
+  consentPublicKey String? @db.VarChar(64)
 
   @@index([phoneE164])
   @@index([familyName, givenName, dateOfBirth])
@@ -112,6 +116,19 @@ model PatientIdentityMap {
   @@unique([hospitalId, localPatientRef])
 }
 
+model PatientNic {
+  lookupIndex String @id @db.VarChar(64)
+  patientId   String @db.Uuid
+  format      String @db.VarChar(3)
+  ciphertext  String
+  masked      String @db.VarChar(16)
+  verifiedAt  DateTime @default(now()) @db.Timestamptz(3)
+  verifiedBy  String
+  patient     Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@unique([patientId, format])
+}
+
 model MedicalRecordIndex {
   id                  String               @id @default(uuid()) @db.Uuid
   patientId           String               @db.Uuid
@@ -161,12 +178,33 @@ model AccessRequest {
   patient                  Patient  @relation(fields: [patientId], references: [id], onDelete: Restrict)
   doctor                   Doctor   @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   consent                  Consent?
+  sourceHospitalId         String? @db.Uuid
+  sourceHospital           Hospital? @relation(fields: [sourceHospitalId], references: [id], onDelete: Restrict)
+  midnightKey              String? @unique @db.VarChar(64)
+  scopeNonce               String? @db.VarChar(64)
+  emailStatus              String? @db.VarChar(24)
+  emailQueuedAt            DateTime? @db.Timestamptz(3)
+  emailCount               Int @default(0)
+  emailTokens              ConsentEmailToken[]
 
   @@unique([doctorId, clientRequestKey])
   @@index([patientId, status])
   @@index([patientId, status, decisionDeadlineAt])
   @@index([doctorId, createdAt])
   @@index([doctorId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([sourceHospitalId, status, decisionDeadlineAt])
+}
+
+model ConsentEmailToken {
+  tokenHash  String @id @db.VarChar(64)
+  requestId  String @db.Uuid
+  deliveryId String @unique @db.Uuid
+  expiresAt  DateTime @db.Timestamptz(3)
+  usedAt     DateTime? @db.Timestamptz(3)
+  request    AccessRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+
+  @@index([requestId])
+  @@index([expiresAt])
 }
 
 model Consent {
@@ -181,6 +219,16 @@ model Consent {
   expiresAt        DateTime      @db.Timestamptz(3)
   revokedAt        DateTime?     @db.Timestamptz(3)
   midnightProofRef String?
+  midnightScope    String? @db.VarChar(64)
+  midnightCreateRef String?
+  midnightRevokeRef String?
+  midnightGrantTxId String? @db.VarChar(66)
+  midnightCreateTxId String? @db.VarChar(66)
+  midnightRevokeTxId String? @db.VarChar(66)
+  midnightGrantSentAt DateTime? @db.Timestamptz(3)
+  midnightCreateSentAt DateTime? @db.Timestamptz(3)
+  midnightRevokeSentAt DateTime? @db.Timestamptz(3)
+  midnightPatientKey String? @db.VarChar(64)
   createdAt        DateTime      @default(now()) @db.Timestamptz(3)
   request          AccessRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
   patient          Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)

@@ -10,6 +10,7 @@ import { validatePassword } from '@lhc/shared/password-policy';
 import { configuredHttpBase, requiredConfig } from '@lhc/shared/runtime-config';
 import { CoreDbService } from '../database/db.service';
 import { KeycloakAdminService } from '../security/keycloak-admin.service';
+import { InvitationMailerService } from '../security/invitation-mailer.service';
 import type { Principal } from '../security/jwt.guard';
 import { requireRole } from '../security/roles';
 import type { ActivateAccountDto, HospitalCreateDto, HospitalUpdateDto } from './onboarding.dto';
@@ -40,7 +41,14 @@ export function normalizedPhone(phone: string) {
 
 @Injectable()
 export class OnboardingService {
-  constructor(private readonly data: CoreDbService, private readonly keycloak: KeycloakAdminService) {}
+  constructor(private readonly data: CoreDbService, private readonly keycloak: KeycloakAdminService,
+    private readonly mailer: InvitationMailerService) {}
+
+  async deliverInvitation(invitation: { setupUrl: string; expiresAt: Date }, email: string, name: string,
+    role: 'hospital administrator' | 'doctor') {
+    const emailSent = await this.mailer.send({ email, name, role, setupUrl: invitation.setupUrl, expiresAt: invitation.expiresAt });
+    return { ...invitation, emailSent };
+  }
 
   async stage(tx: Prisma.TransactionClient, email: string, firstName: string, lastName: string, role: InvitationRole, scope: string) {
     await lockWorkflow(tx, `account:${email}`);
@@ -164,11 +172,11 @@ export class OnboardingService {
 
   async transitionHospital(principal: Principal, hospitalId: string, status: Exclude<HospitalStatus, 'PENDING'>) {
     requireRole(principal, 'network_admin');
-    return this.data.db.$transaction(async tx => {
+    const result = await this.data.db.$transaction(async tx => {
       await lockWorkflow(tx, `hospital-lifecycle:${hospitalId}`);
       const hospital = await tx.hospital.findUnique({ where: { id: hospitalId }, include: { onboarding: true } });
       if (!hospital) throw new NotFoundException('Hospital not found');
-      if (hospital.operationalStatus === status) return { hospital: await tx.hospital.findUniqueOrThrow({ where: { id: hospitalId }, select: hospitalProfile }) };
+      if (hospital.operationalStatus === status) return { hospital: await tx.hospital.findUniqueOrThrow({ where: { id: hospitalId }, select: hospitalProfile }), invitation: undefined, inviteEmail: undefined };
       if (!hospitalTransitions[hospital.operationalStatus as HospitalStatus]?.includes(status)) {
         throw new ConflictException('This hospital status change is unavailable');
       }
@@ -185,8 +193,16 @@ export class OnboardingService {
       }, select: hospitalProfile });
       await tx.administrativeAuditEvent.create({ data: { actorSub: principal.sub, hospitalId,
         action: `HOSPITAL_STATUS_${status}`, targetKind: 'HOSPITAL', targetId: hospitalId, outcome: 'SUCCESS' } });
-      return { hospital: updated, invitation };
+      return { hospital: updated, invitation, inviteEmail: hospital.onboarding ? {
+        email: hospital.onboarding.adminEmail,
+        name: `${hospital.onboarding.adminFirstName} ${hospital.onboarding.adminLastName}`,
+      } : undefined };
     }, provisioningTransaction);
+    if (result.invitation && result.inviteEmail) {
+      const { inviteEmail, ...response } = result;
+      return { ...response, invitation: await this.deliverInvitation(result.invitation, inviteEmail.email, inviteEmail.name, 'hospital administrator') };
+    }
+    return { hospital: result.hospital };
   }
 
   private profile(dto: HospitalUpdateDto) {
@@ -228,8 +244,8 @@ export class OnboardingService {
 
   async reissueHospitalAdmin(principal: Principal, hospitalId: string) {
     requireRole(principal, 'network_admin');
-    return this.data.db.$transaction(async tx => {
-      const hospital = await tx.hospital.findUnique({ where: { id: hospitalId }, select: { active: true } });
+    const result = await this.data.db.$transaction(async tx => {
+      const hospital = await tx.hospital.findUnique({ where: { id: hospitalId }, select: { active: true, name: true } });
       if (!hospital?.active) throw new NotFoundException('Active hospital not found');
       const original = await tx.accountInvitation.findFirst({
         where: { hospitalId, role: 'hospital_admin' }, orderBy: { createdAt: 'desc' },
@@ -237,9 +253,11 @@ export class OnboardingService {
       if (!original?.email || !await tx.hospitalOperator.findFirst({ where: { hospitalId, authSubject: original.authSubject, active: true } }))
         throw new NotFoundException('Hospital administrator invitation not found');
       await lockWorkflow(tx, `invitation:${original.authSubject}`);
-      return this.invite(tx, principal, {
+      const invitation = await this.invite(tx, principal, {
         hospitalId, authSubject: original.authSubject, email: original.email, role: 'hospital_admin',
       });
+      return { invitation, email: original.email, name: hospital.name };
     });
+    return this.deliverInvitation(result.invitation, result.email, result.name, 'hospital administrator');
   }
 }

@@ -8,10 +8,11 @@ export function normalizeIdempotencyKey(key: unknown): string | undefined {
   return key;
 }
 export function accessRequestFingerprint(body: {
- patientId:string; purpose:string; requestedTypes:string[]; requestedDurationMinutes:number;
+ patientId:string; purpose:string; requestedTypes:string[]; requestedDurationMinutes:number; sourceHospitalId?:string;
 }): string {
   return createHash('sha256').update(canonicalJson({
     patientId:body.patientId, purpose:body.purpose,
+    ...(body.sourceHospitalId ? {sourceHospitalId:body.sourceHospitalId} : {}),
     requestedTypes:[...body.requestedTypes].sort(),
     requestedDurationMinutes:body.requestedDurationMinutes,
   })).digest('hex');

@@ -8,10 +8,12 @@ import { requireRole } from '../security/roles';
 import { isConsentValid } from '@lhc/shared/authorization';
 import { isDoctorOperational } from '@lhc/shared/doctor-policy';
 import { RecordSourceService } from './record-source.service';
+import { MidnightConsentService, midnightEnabled } from './midnight-consent.service';
 
 @Injectable()
 export class RecordsService {
- constructor(private readonly data: CoreDbService, private readonly access: AccessService, private readonly source: RecordSourceService) {}
+ constructor(private readonly data: CoreDbService, private readonly access: AccessService,
+   private readonly source: RecordSourceService, private readonly midnight: MidnightConsentService) {}
  async forPatient(principal: Principal, id: string) {
    requireRole(principal, 'patient');
    const record = await this.data.db.medicalRecordIndex.findFirst({
@@ -35,7 +37,8 @@ export class RecordsService {
    if (!request || request.doctorId !== doctor.id) throw new NotFoundException('Request not found');
    if (request.status !== 'APPROVED' || !request.consent) throw new ForbiddenException('Consent not active');
    const consentId = request.consent.id;
-   if (process.env.CONSENT_MODE !== 'local-demo')
+   const live = midnightEnabled();
+   if (!live && process.env.CONSENT_MODE !== 'local-demo')
      throw new ServiceUnavailableException('Midnight verifier is not configured; record access disabled');
    // Reject expired or revoked consent even when there are no indexed records.
    // Per-record checks below also protect long-running multi-hospital reads.
@@ -45,14 +48,30 @@ export class RecordsService {
        activeConsent.patientId !== request.patientId || activeConsent.doctorId !== doctor.id ||
        activeConsent.hospitalId !== doctor.hospitalId || activeConsent.purpose !== request.purpose ||
        activeConsent.expiresAt <= now) throw new ForbiddenException('Consent revoked, expired, or out of scope');
+   if (live) {
+     try { await this.midnight.verifyGrant(request, activeConsent); }
+     catch (error) {
+       await this.data.db.auditEvent.create({ data: {
+         actorSub: principal.sub, patientId: request.patientId, requestId, hospitalId: doctor.hospitalId,
+         doctorId: doctor.id, action: 'MIDNIGHT_ACCESS_CHECK', outcome: 'DENIED',
+       } });
+       throw error;
+     }
+   } else if (request.midnightKey) {
+     throw new ForbiddenException('Midnight authorization is required for this request');
+   }
+   const recordWhere = {
+     patientId: request.patientId, resourceType: { in: request.requestedTypes },
+     ...(request.sourceHospitalId ? { hospitalId: request.sourceHospitalId } : {}),
+   };
    if(page?.cursor){
      const cursorRecord=await this.data.db.medicalRecordIndex.findFirst({
-       where:{id:page.cursor,patientId:request.patientId,resourceType:{in:request.requestedTypes}},select:{id:true},
+       where:{...recordWhere,id:page.cursor},select:{id:true},
      });
      if(!cursorRecord)throw new BadRequestException('Invalid patient-scoped medical record cursor');
    }
    const fetched = await this.data.db.medicalRecordIndex.findMany({
-     where:{patientId:request.patientId,resourceType:{in:request.requestedTypes}},
+     where:recordWhere,
      include:{hospital:true},orderBy:[{createdAt:'desc'},{id:'desc'}],
      take:page?page.limit+1:101,
      ...(page?.cursor?{cursor:{id:page.cursor},skip:1}:{}),
@@ -74,7 +93,7 @@ export class RecordsService {
      try {
        resource = await this.source.load(record, record.hospital, mapping.localPatientRef);
      } catch (error) {
-       await this.audit(principal.sub, request.patientId, requestId, record.id, record.hospitalId,
+       await this.audit(principal.sub, request.patientId, requestId, record.id, record.hospitalId, doctor.id,
          error instanceof ConflictException ? 'INTEGRITY_MISMATCH' : 'SOURCE_UNAVAILABLE');
        throw error;
      }
@@ -84,19 +103,20 @@ export class RecordsService {
        patientId:request.patientId,doctorId:doctor.id,hospitalId:doctor.hospitalId,
        purpose:request.purpose,resourceType:record.resourceType,now:new Date(),
      })) {
-       await this.audit(principal.sub,request.patientId,requestId,record.id,record.hospitalId,'CONSENT_CHANGED');
+       await this.audit(principal.sub,request.patientId,requestId,record.id,record.hospitalId,doctor.id,'CONSENT_CHANGED');
        throw new ForbiddenException('Consent no longer active');
      }
      // IMPORTANT: local integrity check != Cardano confirmation.
-     await this.audit(principal.sub,request.patientId,requestId,record.id,record.hospitalId,'LOCAL_INTEGRITY_VALID');
+     await this.audit(principal.sub,request.patientId,requestId,record.id,record.hospitalId,doctor.id,'LOCAL_INTEGRITY_VALID');
      return {recordId:record.id,clinicalRecordId:record.rootRecordId ?? record.id,recordVersion:record.recordVersion,sourceHospital:record.hospital.name,
        resource,integrity:{localHash:'MATCH',cardano:record.anchorStatus},
-       consentVerification:'LOCAL_DEMO_NOT_MIDNIGHT'};
+       consentVerification: live ? 'MIDNIGHT_CONFIRMED' : 'LOCAL_DEMO_NOT_MIDNIGHT'};
    });
    // Final gate after every asynchronous hospital response: do not emit a
    // partially authorized batch if a consent was revoked mid-flight OR if a
    // network administrator has disabled the doctor or treating hospital.
    const sourceIds = [...new Set(records.map(record => record.hospitalId))];
+   if (live) await this.midnight.verifyGrant(request, activeConsent);
    const [finalDoctor,finalHospital,finalConsent,activeSources]=await Promise.all([
      this.data.db.doctor.findUnique({where:{id:doctor.id},select:{id:true,hospitalId:true,active:true,verified:true}}),
      this.data.db.hospital.findUnique({where:{id:doctor.hospitalId},select:{id:true,active:true}}),
@@ -115,7 +135,7 @@ export class RecordsService {
        throw new ForbiddenException('Consent changed before the batch could be returned');
    return page ? {items:result,nextCursor:fetched.length>page.limit?records.at(-1)?.id??null:null} : result;
  }
- private async audit(actorSub:string,patientId:string,requestId:string,recordIndexId:string,hospitalId:string,outcome:string) {
-   await this.data.db.auditEvent.create({data:{actorSub,patientId,requestId,recordIndexId,hospitalId,action:'RECORD_ACCESS',outcome}});
+ private async audit(actorSub:string,patientId:string,requestId:string,recordIndexId:string,hospitalId:string,doctorId:string,outcome:string) {
+   await this.data.db.auditEvent.create({data:{actorSub,patientId,requestId,recordIndexId,hospitalId,doctorId,action:'RECORD_ACCESS',outcome}});
  }
 }

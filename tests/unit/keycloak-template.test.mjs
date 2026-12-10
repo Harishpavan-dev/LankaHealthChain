@@ -27,6 +27,9 @@ test('Keycloak realm is generated from private env, not static URLs or demo pass
   const ran=spawnSync(process.execPath,[scriptDest],{cwd:temp,encoding:'utf8'});
   assert.equal(ran.status,0,ran.stderr);
   const out=JSON.parse(readFileSync(join(temp,'private/keycloak-import/lankahealthchain-realm.json'),'utf8'));
+  assert.equal(out.loginWithEmailAllowed, true);
+  assert.equal(out.resetPasswordAllowed, true);
+  assert.equal(out.duplicateEmailsAllowed, false);
   const browser=out.clients.find(c=>c.clientId==='lhc-web');
   assert.deepEqual(browser.webOrigins,origins);
   assert.deepEqual(browser.redirectUris,origins.map(o=>`${o}/*`));

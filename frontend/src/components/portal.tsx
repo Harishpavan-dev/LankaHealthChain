@@ -64,7 +64,7 @@ export function Shell({ title, subtitle, children, role, sections = [] }: {
         <h1>{title}</h1>
         <p className="subtitle">{subtitle}</p>
       </header>
-      <p className="environment-notice" role="note"><Icon name="lock" /> This environment uses synthetic records and demo consent.</p>
+      <p className="environment-notice" role="note"><Icon name="lock" /> Use fictional patient information in the demonstration environment.</p>
       {children}
     </main>
   </div>;
@@ -90,6 +90,9 @@ export function Gate({ role, children }: { role: WorkspaceName; children: ReactN
     {(session.status === 'anonymous' || session.status === 'expired') && <>
       <p className="muted">{session.status === 'expired' ? 'Your session ended. Sign in again to continue.' : 'Sign in to open this workspace.'}</p>
       <AuthButton action={() => auth.login()}>Sign in with Keycloak</AuthButton>
+      <p className="muted auth-reset-help">
+        Forgot your password? <button type="button" className="text-button" onClick={() => { void auth.login(); }}>Open sign-in and choose “Forgot password”</button>.
+      </p>
     </>}
   </AccessLayout>;
 }

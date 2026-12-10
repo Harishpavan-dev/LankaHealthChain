@@ -5,9 +5,9 @@ import { api } from '@/lib/auth';
 import { formValues, SetupInvitation, TextField, type Invitation } from './onboarding-fields';
 
 type SearchResult = { status: 'NO_MATCH' | 'MATCH' | 'REVIEW'; existingPatientId?: string; reviewKey?: string; reasons: string[] };
-type Registered = { patientId: string; displayName: string };
+type Registered = { patientId: string; displayName: string; maskedNic?: string };
 
-export function PatientRegistration({ prefix = '/patients', onSelect }: { prefix?: string; onSelect?: (id: string) => void }) {
+export function PatientRegistration({ prefix = '/patients', onSelect }: { prefix?: string; onSelect?: (patient: Registered) => void }) {
   const [search, setSearch] = useState<{ input: Record<string, string>; result: SearchResult } | null>(null);
   const [patient, setPatient] = useState<Registered | null>(null);
   const [invitation, setInvitation] = useState<Invitation | null>(null);
@@ -46,7 +46,7 @@ export function PatientRegistration({ prefix = '/patients', onSelect }: { prefix
       }) });
       setPatient(registered);
       setSearch(null);
-      onSelect?.(registered.patientId);
+      onSelect?.(registered);
     });
   }
 
@@ -55,6 +55,7 @@ export function PatientRegistration({ prefix = '/patients', onSelect }: { prefix
     {error && <p className="notice error" role="alert">{error}</p>}
     <form onSubmit={check} onChange={() => setSearch(null)}>
       <div className="form-grid">
+        <TextField label="Sri Lankan NIC" name="nic" required maxLength={32} />
         <TextField label="Given name" name="givenName" required maxLength={120} />
         <TextField label="Family name" name="familyName" required maxLength={120} />
         <TextField label="Date of birth" name="dateOfBirth" required type="date" />
@@ -63,18 +64,19 @@ export function PatientRegistration({ prefix = '/patients', onSelect }: { prefix
       <button className="btn secondary" disabled={busy}>{busy ? 'Working…' : 'Search patient registry'}</button>
     </form>
     {search && <form onSubmit={register} className="field">
-      {search.result.status === 'MATCH' && <p>A patient matched the name, date of birth, and phone.</p>}
+      {search.result.status === 'MATCH' && <p>Registry match found. Verify the identity before enrolling the patient.</p>}
       {search.result.status === 'NO_MATCH' && <p>No matching patient was found.</p>}
       {search.result.status === 'REVIEW' && <p>Potential duplicate. {search.result.reasons.join(', ')}.</p>}
       {search.result.status === 'REVIEW' && !search.result.reviewKey ? <p>Confirm the details and ask the registry team to resolve the match.</p> : <>
         {!search.result.existingPatientId && <div className="form-grid">
-          <TextField label="Verified contact email for portal access" name="email" type="email" maxLength={254} />
+          <TextField label="Registered email for portal access" name="email" type="email" maxLength={254} />
           <TextField label="Address" name="addressLine" maxLength={240} />
           <label className="field">Gender<select className="input" name="gender">
             <option value="">Unspecified</option><option value="female">Female</option><option value="male">Male</option>
             <option value="other">Other</option><option value="unknown">Unknown</option>
           </select></label>
         </div>}
+        <TextField label="Verified alternate NIC (optional)" name="alternateNic" maxLength={32} />
         {search.result.reviewKey && <label className="field">Reason for separate registration
           <select className="input" name="distinctReason" required>
             <option value="">Choose a reason</option><option value="SHARED_CONTACT">Shared contact number</option>
@@ -86,7 +88,7 @@ export function PatientRegistration({ prefix = '/patients', onSelect }: { prefix
       </>}
     </form>}
     {patient && <div className="field">
-      <p className="notice" role="status">{patient.displayName} enrolled. Patient ID {patient.patientId}.</p>
+      <p className="notice" role="status">{patient.displayName} {patient.maskedNic} enrolled.</p>
       <button type="button" className="btn secondary" disabled={busy} onClick={() => run(async () => {
         setInvitation(await api<Invitation>(`${prefix}/${patient.patientId}/portal-invitation`, { method: 'POST' }));
       })}>{invitation ? 'Replace pending portal invitation' : 'Create patient portal invitation'}</button>

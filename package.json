@@ -24,6 +24,7 @@
     "check:syntax": "node scripts/qa/syntax-check.cjs",
     "test:live-smoke": "node scripts/qa/live-smoke.mjs",
     "contracts:midnight:compile": "bash contracts/midnight/scripts/compile.sh",
+    "contracts:midnight:test": "node --test backend/apps/worker/test/medical-consent.test.mjs",
     "preflight": "node scripts/qa/preflight.mjs",
     "test:live-flow": "node scripts/qa/live-flow.mjs",
     "db:verify-isolation": "pnpm --filter @lhc/database db:verify-isolation",

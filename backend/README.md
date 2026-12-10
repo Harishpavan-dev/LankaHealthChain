@@ -30,4 +30,4 @@ pnpm anchors:prepare
 
 Native commands require the corresponding exported environment variables, running databases and installed workspace dependencies. Prefer the supplied local Docker Compose stack for reproducible multi-service startup.
 
-**Not yet live:** Midnight zero-knowledge proof enforcement and a confirmed Cardano Preprod transaction. Offline Merkle commitments and `local-demo` consent must not be described as live blockchain-backed clinical authorization.
+The cross-hospital consent API can verify finalized Midnight ledger state with `CONSENT_MODE=midnight`. The SMTP and proof worker shares the existing outbox. See [Midnight setup](../MIDNIGHT_SETUP.md) for deployment and test evidence.

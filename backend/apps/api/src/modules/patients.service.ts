@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@lhc/database';
 import { canonicalHash } from '@lhc/shared/crypto';
+import { keyBytes, maskNic, nicFamily, nicIndex, normalizeNic, sealNic } from '@lhc/shared/nic';
 import { findPotentialDuplicates, normalizeName } from '@lhc/shared/patient-matching';
 import { CoreDbService } from '../database/db.service';
 import type { Principal } from '../security/jwt.guard';
 import { AccessService } from './access.service';
 import { HospitalAdminService } from './hospital-admin.service';
-import type { PatientIdentityDto, RegisterPatientDto } from './onboarding.dto';
+import type { PatientIdentityDto, RegisterPatientDto, VerifyNicDto } from './onboarding.dto';
 import { lockWorkflow, normalizedPhone, OnboardingService, provisioningTransaction } from './onboarding.service';
 
 function identity(dto: PatientIdentityDto) {
@@ -22,6 +23,27 @@ function identity(dto: PatientIdentityDto) {
   if (!normalizedName || !normalizeName(givenName) || !normalizeName(familyName))
     throw new BadRequestException('Enter the patient’s given and family names');
   return { givenName, familyName, displayName, normalizedName, dateOfBirth, phoneE164: normalizedPhone(dto.phone) };
+}
+
+export function verifiedNicLookup(raw: string) {
+  let nic: string;
+  try { nic = normalizeNic(raw); }
+  catch { throw new BadRequestException('Enter a valid Sri Lankan NIC'); }
+  return nicIndex(nic, 'verified', keyBytes(process.env.NIC_LOOKUP_KEY, 'NIC_LOOKUP_KEY'));
+}
+
+function nicEvidence(primary: string, alternate: string | undefined, birthYear: string) {
+  try {
+    const nics = [normalizeNic(primary)];
+    if (alternate !== undefined) nics.push(normalizeNic(alternate));
+    const family = nicFamily(nics[0], birthYear);
+    if (nics.length === 2 && (nics[0].length === nics[1].length || nicFamily(nics[1], birthYear) !== family))
+      throw new Error('Invalid alternate');
+    const key = keyBytes(process.env.NIC_LOOKUP_KEY, 'NIC_LOOKUP_KEY');
+    return { nics, familyIndex: nicIndex(family, 'family', key), key };
+  } catch {
+    throw new BadRequestException('Check the NIC format, year of birth and verified alternate');
+  }
 }
 
 @Injectable()
@@ -64,15 +86,20 @@ export class PatientsService {
     const input = identity(dto);
     const { hospitalId } = await this.staff(principal, code);
     const result = await this.candidates(this.data.db, input, hospitalId);
-    const exact = !result.crowded && result.exact.length === 1 ? result.exact[0] : undefined;
+    const nicPatient = dto.nic ? await this.data.db.patient.findUnique({
+      where: { nicFamilyIndex: nicEvidence(dto.nic, undefined, dto.dateOfBirth.slice(0, 4)).familyIndex },
+      select: { id: true },
+    }) : null;
+    const exact = !result.crowded && result.exact.length === 1 &&
+      (!nicPatient || nicPatient.id === result.exact[0].id) ? result.exact[0] : undefined;
     await this.data.db.administrativeAuditEvent.create({ data: {
       hospitalId, actorSub: principal.sub, action: 'PATIENT_IDENTITY_SEARCHED',
       targetKind: 'HOSPITAL', targetId: hospitalId, outcome: 'SUCCESS',
     } });
     return {
-      status: exact ? 'MATCH' : result.matches.length ? 'REVIEW' : 'NO_MATCH',
+      status: exact ? 'MATCH' : nicPatient || result.matches.length ? 'REVIEW' : 'NO_MATCH',
       existingPatientId: exact?.id,
-      reviewKey: !result.crowded && result.exact.length === 0 && result.matches.length ? result.reviewKey : undefined,
+      reviewKey: !nicPatient && !result.crowded && result.exact.length === 0 && result.matches.length ? result.reviewKey : undefined,
       reasons: [...new Set(result.matches.flatMap(match => match.reasons))],
     };
   }
@@ -82,14 +109,23 @@ export class PatientsService {
     const scope = await this.staff(principal, code);
     if (dto.existingPatientId && (dto.reviewKey || dto.distinctReason))
       throw new BadRequestException('Choose either an existing patient or a new registration');
+    if (!dto.nic && (process.env.CONSENT_MODE === 'midnight' || dto.alternateNic))
+      throw new BadRequestException('A verified NIC is required');
+    const nic = dto.nic ? nicEvidence(dto.nic, dto.alternateNic, dto.dateOfBirth.slice(0, 4)) : undefined;
     return this.data.db.$transaction(async tx => {
       const { hospitalId, doctorId } = scope;
-      for (const key of [`identity:dob:${dto.dateOfBirth}:${input.normalizedName}`, `identity:phone:${input.phoneE164}`].sort()) {
+      for (const key of [`identity:dob:${dto.dateOfBirth}:${input.normalizedName}`, `identity:phone:${input.phoneE164}`,
+        ...(nic ? [`identity:nic:${nic.familyIndex}`] : [])].sort()) {
         await lockWorkflow(tx, key);
       }
       await this.assertScope(tx, principal, scope);
       const result = await this.candidates(tx, input, hospitalId);
       const exact = !result.crowded && result.exact.length === 1 ? result.exact[0] : undefined;
+      if (nic) {
+        const registered = await tx.patient.findUnique({ where: { nicFamilyIndex: nic.familyIndex }, select: { id: true } });
+        if (registered && registered.id !== dto.existingPatientId)
+          throw new ConflictException('Identity requires registry review before registration');
+      }
       if (result.crowded || result.exact.length > 1)
         throw new ConflictException('Identity could not be resolved safely. Confirm the demographics with the patient and contact the registry team.');
       let patientId: string;
@@ -105,6 +141,7 @@ export class PatientsService {
         });
         patientId = patient.id;
       }
+      if (nic) await this.saveNic(tx, patientId, nic, principal.sub);
       const inserted = await tx.patientIdentityMap.createMany({
         data: { patientId, hospitalId, localPatientRef: randomUUID(), coreManaged: true }, skipDuplicates: true,
       });
@@ -113,8 +150,72 @@ export class PatientsService {
         action: dto.existingPatientId ? 'PATIENT_ENROLLED' : result.matches.length ? 'PATIENT_REGISTERED_AFTER_REVIEW' : 'PATIENT_REGISTERED',
         ...(dto.distinctReason ? { metadata: { reviewReason: dto.distinctReason } } : {}),
       } });
-      return { patientId, hospitalId, displayName: input.displayName };
+      return { patientId, hospitalId, displayName: input.displayName, maskedNic: nic && maskNic(nic.nics[0]) };
     });
+  }
+
+  async lookupNic(principal: Principal, raw: string, code?: string) {
+    const { hospitalId } = await this.staff(principal, code);
+    const entry = await this.data.db.patientNic.findFirst({
+      where: { lookupIndex: verifiedNicLookup(raw), patient: { identities: { some: { hospitalId } } } },
+      select: { masked: true, patient: { select: { id: true, displayName: true } } },
+    });
+    await this.data.db.administrativeAuditEvent.create({ data: {
+      hospitalId, actorSub: principal.sub, action: 'VERIFIED_NIC_LOOKUP',
+      targetKind: 'HOSPITAL', targetId: hospitalId, outcome: 'SUCCESS',
+    } });
+    if (!entry) throw new NotFoundException('No eligible patient match');
+    return { patientId: entry.patient.id, displayName: entry.patient.displayName, maskedNic: entry.masked };
+  }
+
+  async verifyNic(principal: Principal, patientId: string, dto: VerifyNicDto, code: string) {
+    const scope = await this.staff(principal, code);
+    return this.data.db.$transaction(async tx => {
+      await this.assertScope(tx, principal, scope);
+      const patient = await tx.patient.findFirst({
+        where: { id: patientId, identities: { some: { hospitalId: scope.hospitalId } } },
+        select: { dateOfBirth: true },
+      });
+      if (!patient) throw new NotFoundException('Patient is not enrolled at your hospital');
+      const date = patient.dateOfBirth ?? new Date(`${dto.dateOfBirth}T00:00:00.000Z`);
+      if (!Number.isFinite(date.getTime()) || date.getTime() > Date.now() ||
+          (!patient.dateOfBirth && date.toISOString().slice(0, 10) !== dto.dateOfBirth))
+        throw new BadRequestException('Verify and enter the patient’s date of birth');
+      const nic = nicEvidence(dto.nic, dto.alternateNic, date.toISOString().slice(0, 4));
+      await lockWorkflow(tx, `identity:nic:${nic.familyIndex}`);
+      if (!patient.dateOfBirth) {
+        const changed = await tx.patient.updateMany({ where: { id: patientId, dateOfBirth: null }, data: { dateOfBirth: date } });
+        if (!changed.count) throw new ConflictException('Patient demographics changed. Reload the directory');
+      }
+      await this.saveNic(tx, patientId, nic, principal.sub);
+      await tx.auditEvent.create({ data: {
+        patientId, hospitalId: scope.hospitalId, actorSub: principal.sub, action: 'PATIENT_NIC_VERIFIED', outcome: 'SUCCESS',
+      } });
+      return { maskedNic: maskNic(nic.nics[0]) };
+    });
+  }
+
+  private async saveNic(tx: Prisma.TransactionClient, patientId: string, evidence: ReturnType<typeof nicEvidence>, actor: string) {
+    const key = keyBytes(process.env.NIC_ENCRYPTION_KEY, 'NIC_ENCRYPTION_KEY');
+    if (key.equals(evidence.key)) throw new Error('NIC encryption and lookup require independent keys');
+    const owner = await tx.patient.findUnique({ where: { nicFamilyIndex: evidence.familyIndex }, select: { id: true } });
+    if (owner && owner.id !== patientId) throw new ConflictException('NIC requires registry review');
+    const changed = await tx.patient.updateMany({
+      where: { id: patientId, OR: [{ nicFamilyIndex: null }, { nicFamilyIndex: evidence.familyIndex }] },
+      data: { nicFamilyIndex: evidence.familyIndex },
+    });
+    if (!changed.count) throw new ConflictException('NIC differs from the verified identity');
+    for (const nic of evidence.nics) {
+      const lookupIndex = nicIndex(nic, 'verified', evidence.key);
+      const format = nic.length === 10 ? 'OLD' : 'NEW';
+      const existing = await tx.patientNic.findUnique({ where: { patientId_format: { patientId, format } } });
+      if (existing?.lookupIndex === lookupIndex) continue;
+      if (existing) throw new ConflictException('NIC differs from the verified identity');
+      const saved = await tx.patientNic.createMany({ skipDuplicates: true, data: {
+        lookupIndex, patientId, format, ciphertext: sealNic(nic, patientId, key), masked: maskNic(nic), verifiedBy: actor,
+      } });
+      if (!saved.count) throw new ConflictException('NIC requires registry review');
+    }
   }
 
   async invitePatient(principal: Principal, patientId: string, code?: string) {

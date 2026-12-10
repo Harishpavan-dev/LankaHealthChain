@@ -14,6 +14,6 @@ test('navigation is a functional anchor and demo status remains prominent',()=>{
  const comp=read('frontend/src/components/portal.tsx');
  assert.match(comp,/aria-label="Workspace navigation"/);
  assert.match(comp,/id="overview"/);
- assert.match(comp,/synthetic records and demo consent/);
+ assert.match(comp,/Use fictional patient information in the demonstration environment/);
  assert.doesNotMatch(read('frontend/src/app/globals.css'),/\.sidebar nav[^{}]*\{[^{}]*display\s*:\s*none/);
 });

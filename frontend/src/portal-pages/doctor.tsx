@@ -8,20 +8,22 @@ import { LocalRecords } from '@/components/local-records';
 import { Referrals } from '@/components/referrals';
 import { CardanoIntegrity } from '@/components/cardano-integrity';
 
-type AccessRequest = { id: string; status: string; purpose: string; requestedTypes: string[]; createdAt: string; decisionDeadlineAt: string };
+type AccessRequest = { id: string; status: string; purpose: string; requestedTypes: string[]; createdAt: string; decisionDeadlineAt: string;
+  emailStatus?: string; verificationMode: string; consent?: { midnightProofRef?: string } };
+type Hospital = { id: string; name: string };
+type PatientMatch = { patientId: string; displayName: string; maskedNic?: string };
 type RecordResult = {
   recordId: string;
   recordVersion?: number;
   sourceHospital: string;
   resource: { resourceType: string };
   integrity: { localHash: string; cardano: string };
+  consentVerification: string;
 };
 type RecordsPage = { items: RecordResult[]; nextCursor: string | null };
 type Submission = { body: string; id: string };
 
-const demoPatientId = process.env.NEXT_PUBLIC_DEMO_PATIENT_ID ?? '';
 const resourceTypes = ['Observation', 'DiagnosticReport', 'MedicationRequest', 'AllergyIntolerance', 'Condition', 'Encounter', 'DocumentReference'];
-const patientIdPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 
 export function App() {
   return <Gate role="Doctor"><Dashboard /></Gate>;
@@ -55,7 +57,7 @@ function Dashboard() {
   if (!memberships) return <Shell title="Clinical workspace" subtitle="Select your hospital." role="Doctor">
     {error ? <><p role="alert">{error}</p><button className="btn" onClick={() => load()}>Retry</button></> : <p role="status">Loading hospital assignments…</p>}
   </Shell>;
-  return <ClinicalDashboard key={selected} scope={<>
+  return <ClinicalDashboard key={selected} receivingHospital={selected} scope={<>
     {error && <p role="alert">{error}</p>}
     {memberships.items.length > 0 && <label className="field">Treating hospital
       <select className="input" value={selected} onChange={event => {
@@ -67,10 +69,12 @@ function Dashboard() {
   </>} />;
 }
 
-function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
+function ClinicalDashboard({ scope, receivingHospital }: { scope: React.ReactNode; receivingHospital: string }) {
   const [requests, setRequests] = useState<AccessRequest[] | null>(null);
-  const [requestPatientId, setRequestPatientId] = useState(demoPatientId);
-  const [recordPatientId, setRecordPatientId] = useState(demoPatientId);
+  const [patient, setPatient] = useState<PatientMatch>();
+  const [hospitals, setHospitals] = useState<Hospital[]>([]);
+  const [sourceHospitalId, setSourceHospitalId] = useState('');
+  const recordPatientId = patient?.patientId ?? '';
   const [types, setTypes] = useState(['Observation', 'DiagnosticReport']);
   const [purpose, setPurpose] = useState('treatment');
   const [duration, setDuration] = useState('60');
@@ -83,7 +87,7 @@ function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
   const [success, setSuccess] = useState('');
   const [copyStatus, setCopyStatus] = useState('');
   const [refreshing, setRefreshing] = useState(true);
-  const [action, setAction] = useState<'request' | 'record' | 'read' | null>(null);
+  const [action, setAction] = useState<'request' | 'record' | 'read' | 'lookup' | 'resend' | null>(null);
   const pendingRequest = useRef<Submission | null>(null);
   const pendingRecord = useRef<Submission | null>(null);
   const accountId = auth.tokenParsed?.sub;
@@ -117,17 +121,47 @@ function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     void refresh(controller.signal);
+    api<Hospital[]>('/hospitals', { signal: controller.signal }).then(setHospitals).catch(error => {
+      if (!controller.signal.aborted) setError(String(error));
+    });
     return () => controller.abort();
   }, []);
 
+  async function findPatient(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (action) return;
+    const form = event.currentTarget;
+    const nic = String(new FormData(form).get('nic') ?? '');
+    setPatient(undefined);
+    setAction('lookup');
+    setError('');
+    try {
+      setPatient(await api<PatientMatch>('/patients/nic-lookup', { method: 'POST', body: JSON.stringify({ nic }) }));
+      form.reset();
+    } catch (error) { setError(String(error)); }
+    finally { setAction(null); }
+  }
+
+  async function resend(id: string) {
+    setAction('resend');
+    setError('');
+    try {
+      await api(`/access-requests/${id}/resend`, { method: 'POST' });
+      setSuccess('A new approval email was queued.');
+      await refresh();
+    } catch (error) { setError(String(error)); }
+    finally { setAction(null); }
+  }
+
   async function createRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (action || accessBlocked || !types.length) return;
+    if (action || accessBlocked || !types.length || !patient || !sourceHospitalId) return;
     setAction('request');
     setError('');
     setSuccess('');
     try {
-      const body = JSON.stringify({ patientId: requestPatientId.trim(), purpose, requestedTypes: types, requestedDurationMinutes: Number(duration) });
+      const body = JSON.stringify({ patientId: patient.patientId, sourceHospitalId, purpose, requestedTypes: types,
+        requestedDurationMinutes: Number(duration) });
       if (pendingRequest.current?.body !== body) pendingRequest.current = { body, id: crypto.randomUUID() };
       await api('/access-requests', { method: 'POST', body, headers: { 'Idempotency-Key': pendingRequest.current.id } });
       pendingRequest.current = null;
@@ -139,7 +173,7 @@ function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
 
   async function createObservation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (action || accessBlocked) return;
+    if (action || accessBlocked || !recordPatientId) return;
     setAction('record');
     setError('');
     setSuccess('');
@@ -184,6 +218,7 @@ function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
   return <Shell title="Clinical workspace" subtitle="Register patients, manage your records, and request access to records across hospitals." role="Doctor"
     sections={[
       ['patient-registration', 'Patient registration'],
+      ['patient-lookup', 'Find enrolled patient'],
       ['request-title', 'Request access'],
       ['observation-title', 'Add an observation'],
       ['local-records', 'Your clinical records'],
@@ -198,30 +233,46 @@ function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
       <Metric label="Access requests" value={requests?.length ?? '—'} href="#request-history" />
       <Metric label="Approved requests" value={requests?.filter(request => request.status === 'APPROVED').length ?? '—'} />
     </div>
-    {!accessBlocked && <PatientRegistration onSelect={id => { setRequestPatientId(id); setRecordPatientId(id); }} />}
+    {!accessBlocked && <section className="card" aria-labelledby="patient-lookup">
+      <h2 id="patient-lookup">Find an enrolled patient</h2>
+      <form className="field" onSubmit={findPatient}>
+        <label htmlFor="patient-nic">Sri Lankan NIC</label>
+        <input id="patient-nic" name="nic" className="input" autoComplete="off" required maxLength={32} />
+        <button className="btn secondary" disabled={action !== null}>Find patient</button>
+      </form>
+      {patient && <p className="notice" role="status">{patient.displayName} {patient.maskedNic}</p>}
+    </section>}
+    {!accessBlocked && <PatientRegistration onSelect={setPatient} />}
     <div className="form-pair">
       <form className="card" aria-labelledby="request-title" onSubmit={createRequest}>
         <h2 id="request-title">Request record access</h2>
-        <div className="field"><label htmlFor="request-patient">Patient ID</label><input id="request-patient" className="input" required pattern={patientIdPattern} value={requestPatientId} onChange={event => setRequestPatientId(event.target.value)} /></div>
+        <p className="muted">{patient ? `${patient.displayName} ${patient.maskedNic ?? ''}` : 'Find a patient by NIC first.'}</p>
+        <label className="field">Source hospital
+          <select className="input" required value={sourceHospitalId} onChange={event => setSourceHospitalId(event.target.value)}>
+            <option value="">Select the hospital holding the records</option>
+            {hospitals.filter(hospital => hospital.id !== receivingHospital).map(hospital =>
+              <option key={hospital.id} value={hospital.id}>{hospital.name}</option>)}
+          </select>
+        </label>
         <div className="form-grid">
           <div className="field"><label htmlFor="request-purpose">Purpose</label><select id="request-purpose" className="input" value={purpose} onChange={event => setPurpose(event.target.value)}><option value="treatment">Treatment</option><option value="follow-up">Follow-up</option></select></div>
-          <div className="field"><label htmlFor="request-duration">Access duration (minutes)</label><input id="request-duration" className="input" type="number" required min="1" max="1440" value={duration} onChange={event => setDuration(event.target.value)} /></div>
+          <div className="field"><label htmlFor="request-duration">Access duration (minutes)</label><input id="request-duration" className="input" type="number" required min="10" max="1440" value={duration} onChange={event => setDuration(event.target.value)} /></div>
         </div>
         <fieldset className="field">
           <legend>Requested FHIR resource types</legend>
           <div className="actions">{resourceTypes.map(type => <label key={type} className="check-label"><input type="checkbox" checked={types.includes(type)} onChange={event => setTypes(event.target.checked ? [...types, type] : types.filter(t => t !== type))} /> {resourceLabel(type)}</label>)}</div>
         </fieldset>
-        <button className="btn" disabled={action !== null || accessBlocked || !types.length}>{action === 'request' ? 'Submitting…' : 'Submit approval request'}</button>
+        <button className="btn" disabled={action !== null || accessBlocked || !types.length || !patient}>{action === 'request' ? 'Submitting…' : 'Submit approval request'}</button>
       </form>
 
       <div>
         <form className="card" aria-labelledby="observation-title" onSubmit={createObservation}>
           <h2 id="observation-title">Add a blood pressure observation</h2>
           <div className="form-grid">
-            <div className="field"><label htmlFor="observation-patient">Patient ID</label><input id="observation-patient" className="input" required pattern={patientIdPattern} value={recordPatientId} onChange={event => setRecordPatientId(event.target.value)} /></div>
+            <p className="muted">{patient ? `${patient.displayName} ${patient.maskedNic ?? ''}` : 'Find a patient by NIC first.'}</p>
             <div className="field"><label htmlFor="systolic">Systolic pressure (mmHg)</label><input id="systolic" className="input" type="number" required min="1" max="300" value={systolic} onChange={event => setSystolic(event.target.value)} /></div>
           </div>
-          <button className="btn" disabled={action !== null || accessBlocked}>{action === 'record' ? 'Saving…' : 'Save observation'}</button>
+          <button className="btn" disabled={action !== null || accessBlocked || !patient}>{action === 'record' ? 'Saving…' : 'Save observation'}</button>
         </form>
         {accountId && <details className="card">
           <summary className="record-title">My enrollment details</summary>
@@ -232,7 +283,7 @@ function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
         </details>}
       </div>
     </div>
-    {!accessBlocked && <LocalRecords patientId={recordPatientId} idPattern={patientIdPattern} onPatientChange={setRecordPatientId} />}
+    {!accessBlocked && <LocalRecords patientId={recordPatientId} />}
     {!accessBlocked && <Referrals patientId={recordPatientId} />}
 
     <div className="section-head"><h2 id="request-history">Previous requests</h2><button className="btn secondary" disabled={refreshing || action !== null} onClick={() => refresh()}>{refreshing ? 'Refreshing…' : 'Refresh'}</button></div>
@@ -241,6 +292,12 @@ function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
       {requests?.length === 0 && <p className="empty">No requests submitted yet.</p>}
       {requests?.map(request => <div className="record" key={request.id}>
         <div><div className="record-title">{statusLabel(request.purpose)} · {request.requestedTypes.map(resourceLabel).join(', ')}</div><div className="record-meta">{request.status === 'PENDING' && Date.parse(request.decisionDeadlineAt) <= Date.now() ? 'Expired' : statusLabel(request.status)} · Requested {new Date(request.createdAt).toLocaleString()} · Approval deadline {new Date(request.decisionDeadlineAt).toLocaleString()}</div></div>
+        {request.verificationMode === 'MIDNIGHT' && <span className="record-meta">
+          {request.status === 'APPROVED' && request.consent?.midnightProofRef ? 'Midnight confirmed' : `Midnight · ${statusLabel(request.status)}`}
+          {request.emailStatus && ` · Email ${statusLabel(request.emailStatus)}`}
+        </span>}
+        {request.status === 'PENDING' && request.emailStatus && <button className="btn secondary"
+          disabled={action !== null} onClick={() => resend(request.id)}>Resend email</button>}
         {request.status === 'APPROVED' && <button className="btn" disabled={action !== null} onClick={() => getRecords(request.id)}>View records</button>}
       </div>)}
     </section>
@@ -251,6 +308,7 @@ function ClinicalDashboard({ scope }: { scope: React.ReactNode }) {
       {records?.items.map(record => <details key={record.recordId} className="record-detail">
         <summary>{resourceLabel(record.resource.resourceType)} · {record.sourceHospital}{record.recordVersion ? ` · Version ${record.recordVersion}` : ''}</summary>
         <p className="muted">Local integrity {record.integrity.localHash}</p>
+        {record.consentVerification === 'MIDNIGHT_CONFIRMED' && <p className="muted">Midnight authorization verified</p>}
         <CardanoIntegrity revisionId={record.recordId} anchorStatus={record.integrity.cardano} />
         <pre className="json">{JSON.stringify(record.resource, null, 2)}</pre>
       </details>)}

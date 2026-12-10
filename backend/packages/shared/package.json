@@ -32,7 +32,9 @@
     "./hospital-registry": "./dist/hospital-registry.js",
     "./patient-matching": "./dist/patient-matching.js",
     "./password-policy": "./dist/password-policy.js",
-    "./workflow-policy": "./dist/workflow-policy.js"
+    "./workflow-policy": "./dist/workflow-policy.js",
+    "./nic": "./dist/nic.js",
+    "./midnight-consent": "./dist/midnight-consent.js"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -126,6 +128,12 @@
       ],
       "workflow-policy": [
         "dist/workflow-policy.d.ts"
+      ],
+      "nic": [
+        "dist/nic.d.ts"
+      ],
+      "midnight-consent": [
+        "dist/midnight-consent.d.ts"
       ]
     }
   }

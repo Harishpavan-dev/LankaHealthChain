@@ -98,7 +98,32 @@ if [[ -n "$demo_password" ]]; then
   echo "Verified credentials for all six public synthetic demo accounts."
 fi
 
-# --no-merge sends just the two managed fields. Startup import skips a realm that already exists.
-"$kcadm" update "realms/$realm" --config "$config" --no-merge \
-  -s "loginTheme=$theme" -s 'displayName=LankaHealthChain'
+# --no-merge sends only the managed fields. Startup import skips a realm that already exists,
+# so keep password recovery enabled on upgrades as well as fresh installations.
+realm_args=(
+  -s "loginTheme=$theme"
+  -s 'displayName=LankaHealthChain'
+  -s 'loginWithEmailAllowed=true'
+  -s 'duplicateEmailsAllowed=false'
+  -s 'resetPasswordAllowed=true'
+  -s 'bruteForceProtected=true'
+)
+if [[ -n "${SMTP_HOST:-}" && -n "${SMTP_FROM:-}" ]]; then
+  implicit_tls="false"
+  [[ "${SMTP_IMPLICIT_TLS:-false}" == true ]] && implicit_tls="true"
+  starttls="true"
+  [[ "${SMTP_LOCAL_TEST:-false}" == true || "$implicit_tls" == true ]] && starttls="false"
+  realm_args+=(
+    -s "smtpServer.host=${SMTP_HOST}"
+    -s "smtpServer.port=${SMTP_PORT:-465}"
+    -s "smtpServer.from=${SMTP_FROM}"
+    -s 'smtpServer.fromDisplayName=LankaHealthChain'
+    -s "smtpServer.ssl=$implicit_tls"
+    -s "smtpServer.starttls=$starttls"
+    -s "smtpServer.auth=$([[ -n "${SMTP_USERNAME:-}" && -n "${SMTP_PASSWORD:-}" ]] && echo true || echo false)"
+  )
+  [[ -n "${SMTP_USERNAME:-}" ]] && realm_args+=( -s "smtpServer.user=${SMTP_USERNAME}" )
+  [[ -n "${SMTP_PASSWORD:-}" ]] && realm_args+=( -s "smtpServer.password=${SMTP_PASSWORD}" )
+fi
+"$kcadm" update "realms/$realm" --config "$config" --no-merge "${realm_args[@]}"
 echo "Keycloak realm $realm uses the $theme login theme."

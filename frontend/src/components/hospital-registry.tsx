@@ -109,6 +109,7 @@ export function HospitalRegistry({ onChange }: { onChange: () => Promise<void> }
     <details className="card">
       <summary className="record-title">Register hospital</summary>
       <form onSubmit={register}>
+        <p className="muted">Submit the hospital and its administrator contact for network approval. When the hospital is approved and activated, the administrator receives a one-time setup invitation by email.</p>
         <ProfileFields />
         <TextField label="Hospital code (optional)" name="code" minLength={2} maxLength={32} />
         <fieldset className="field"><legend>Hospital administrator</legend>
@@ -118,7 +119,7 @@ export function HospitalRegistry({ onChange }: { onChange: () => Promise<void> }
             <TextField label="Login email" name="adminEmail" type="email" required maxLength={254} />
           </div>
         </fieldset>
-        <button className="btn" disabled={busy}>{busy ? 'Working…' : 'Submit for approval'}</button>
+        <button className="btn" disabled={busy}>{busy ? 'Working…' : 'Submit hospital for approval'}</button>
       </form>
     </details>
     <div className="card">

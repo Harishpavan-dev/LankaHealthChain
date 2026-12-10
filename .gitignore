@@ -21,6 +21,7 @@ coverage/
 **/private-inclusion-proofs.json
 **/*.skey
 **/*.seed
+**/managed/
 
 # Next.js build outputs
 .next/

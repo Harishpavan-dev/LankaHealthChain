@@ -66,7 +66,7 @@ The Core API is a modular monolith. Register hospitals and staff from the role w
 | Technology | What it answers | Where it is used today |
 | --- | --- | --- |
 | ⛓️ **Cardano Preprod** | Does this exact record revision match a commitment included in a confirmed batch? | Doctor and Patient integrity screens, the preparation worker, and Koios Preprod submission and verification. Both manual Lace signing and automatic signing produced confirmed transactions for synthetic records. |
-| 🌘 **Midnight** | Can a patient prove that a scoped consent grant is active? | The Compact contract prototype and local proof tests. The app's Doctor and Patient consent screens use PostgreSQL in `local-demo` mode. Testnet deployment, wallet integration, and API proof verification are pending. |
+| 🌘 **Midnight** | Can a patient prove that a scoped consent grant is active? | The Ledger 9 Compact contract verifies patient-signed decisions. The consent worker handles SMTP and relays proof-backed transactions. See [Midnight setup](MIDNIGHT_SETUP.md). |
 
 ### ⛓️ Cardano Preprod · Record integrity
 
@@ -122,7 +122,7 @@ These results cover the local app and Cardano Preprod. The target deployment sti
 
 1. **Doctor asks.** For a cross-hospital read, the Doctor submits an access request with the patient, purpose, requested FHIR types, and access duration. The API ties the request to the verified doctor and hospital assignment. [Doctor workspace](frontend/src/portal-pages/doctor.tsx) · [Access request service](backend/apps/api/src/modules/access.service.ts)
 2. **Patient decides.** In `/patient`, the patient can approve or reject the request, or revoke an active consent later. Approval starts the requested access duration and writes the scoped grant and audit event to PostgreSQL. [Patient workspace](frontend/src/portal-pages/patient.tsx) · [Consent API](docs/api/endpoints.md)
-3. **The API checks each read.** It checks the doctor's assignment, patient, hospital, purpose, permitted resource type, expiry, and revocation. These consent decisions run in `CONSENT_MODE=local-demo` and are labeled `LOCAL_DEMO_NOT_MIDNIGHT`. Production rejects `local-demo`, and consent-dependent exchange is unavailable until a live verifier is configured. [Record access checks](backend/apps/api/src/modules/records.service.ts) · [Production startup guard](backend/apps/api/src/main.ts)
+3. **The API checks each read.** It checks the doctor's assignment, patient, source and receiving hospitals, purpose, permitted resource type, expiry, and revocation. With `CONSENT_MODE=midnight`, it also reads the grant at the finalized Midnight head. Production rejects the synthetic `local-demo` mode. [Record access checks](backend/apps/api/src/modules/records.service.ts) · [Midnight setup](MIDNIGHT_SETUP.md)
 
 For example, a patient can approve a 60-minute request for `DiagnosticReport` for a follow-up. The approved doctor can read that type while the grant is active. Revocation or expiry blocks subsequent reads under that grant.
 

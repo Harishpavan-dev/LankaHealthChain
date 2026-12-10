@@ -3,7 +3,7 @@ import { isUUID } from 'class-validator';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { Request } from 'express';
 
-export interface Principal { sub: string; roles: string[]; hospitalId?: string; }
+export interface Principal { sub: string; roles: string[]; hospitalId?: string; verifiedEmail?: string; }
 export type AuthenticatedRequest = Request & { principal: Principal };
 @Injectable()
 export class JwtGuard implements CanActivate {
@@ -23,7 +23,9 @@ export class JwtGuard implements CanActivate {
      });
      if (!payload.sub) throw new Error('sub absent');
      const roles = (payload.realm_access as { roles?: unknown } | undefined)?.roles;
-     req.principal = { sub: payload.sub, hospitalId, roles: Array.isArray(roles) ? roles.filter((r): r is string => typeof r === 'string') : [] };
+     req.principal = { sub: payload.sub, hospitalId,
+       verifiedEmail: payload.email_verified === true && typeof payload.email === 'string' ? payload.email.toLowerCase() : undefined,
+       roles: Array.isArray(roles) ? roles.filter((r): r is string => typeof r === 'string') : [] };
      return true;
    } catch { throw new UnauthorizedException('Access token verification failed'); }
  }

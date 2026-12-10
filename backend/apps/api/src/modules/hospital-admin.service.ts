@@ -35,6 +35,31 @@ export class HospitalAdminService {
      throw new ForbiddenException('No active hospital administrator assignment');
    return hospital;
  }
+ async consentActivity(principal: Principal, code: string) {
+   const hospital = await this.scope(principal, code);
+   const now = new Date();
+   const where = { OR: [{ doctor: { hospitalId: hospital.id } }, { sourceHospitalId: hospital.id }] };
+   const [pending, active, rejected, revoked, expired, failed, confirming, events] = await Promise.all([
+     this.data.db.accessRequest.count({ where: { ...where, status: 'PENDING', decisionDeadlineAt: { gt: now } } }),
+     this.data.db.accessRequest.count({ where: { ...where, status: 'APPROVED', consent: { expiresAt: { gt: now } } } }),
+     this.data.db.accessRequest.count({ where: { ...where, status: 'REJECTED' } }),
+     this.data.db.accessRequest.count({ where: { ...where, status: 'REVOKED' } }),
+     this.data.db.accessRequest.count({ where: { AND: [where, { OR: [
+       { status: 'EXPIRED' }, { status: 'PENDING', decisionDeadlineAt: { lte: now } },
+       { status: 'APPROVED', consent: { expiresAt: { lte: now } } },
+     ] }] } }),
+     this.data.db.accessRequest.count({ where: { AND: [where, { OR: [
+       { status: { in: ['FAILED', 'REVOKE_FAILED'] } }, { emailStatus: 'DELIVERY_FAILED' },
+     ] }] } }),
+     this.data.db.accessRequest.count({ where: { ...where, status: { in: ['CONFIRMING', 'REVOKING'] } } }),
+     this.data.db.auditEvent.findMany({ where: { OR: [{ hospitalId: hospital.id }, { doctor: { hospitalId: hospital.id } }], action: { in: [
+       'RECORD_ACCESS', 'MIDNIGHT_ACCESS_CHECK', 'MIDNIGHT_GRANT', 'MIDNIGHT_REVOCATION',
+     ] } }, select: { id: true, createdAt: true, action: true, outcome: true },
+     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 }),
+   ]);
+   return { pending, active, rejected, revoked, expired, failed, confirming, events };
+ }
+
  async overview(principal:Principal,code:string){
    const hospital=await this.scope(principal,code);
    const [doctors,verifiedDoctors,unverifiedDoctors,localRecordReferences,pendingRequests]=await Promise.all([
@@ -81,7 +106,7 @@ export class HospitalAdminService {
    const hospital = await this.scope(principal, code);
    const email = dto.email.toLowerCase();
    try {
-     return await this.data.db.$transaction(async tx => {
+      const result = await this.data.db.$transaction(async tx => {
        const subject = await this.accounts.stage(tx, email, dto.firstName, dto.lastName, 'doctor', hospital.code);
        const authorized = await tx.hospitalOperator.findFirst({
          where: { authSubject: principal.sub, hospitalId: hospital.id, active: true, hospital: { active: true } },
@@ -100,6 +125,8 @@ export class HospitalAdminService {
        const invitation = await this.accounts.invite(tx, principal, { authSubject: subject, hospitalId: hospital.id, role: 'doctor', email });
        return { ...doctor, invitation };
      }, provisioningTransaction);
+      return { ...result, invitation: await this.accounts.deliverInvitation(result.invitation, email,
+        displayNameFromParts(dto.firstName, dto.lastName), 'doctor') };
    } catch (error) {
      if (isUniqueConflict(error)) throw new ConflictException('Doctor login already registered in the network');
      throw error;
@@ -108,14 +135,16 @@ export class HospitalAdminService {
 
  async reissueDoctorInvitation(principal: Principal, code: string, id: string) {
    const hospital = await this.scope(principal, code);
-   return this.data.db.$transaction(async tx => {
+    const result = await this.data.db.$transaction(async tx => {
      const doctor = await tx.doctor.findFirst({ where: { id, hospitalId: hospital.id } });
      if (!doctor?.email) throw new NotFoundException('Doctor invitation not found at your hospital');
      await lockWorkflow(tx, `invitation:${doctor.authSubject}`);
-     return this.accounts.invite(tx, principal, {
+      const invitation = await this.accounts.invite(tx, principal, {
        authSubject: doctor.authSubject, hospitalId: hospital.id, role: 'doctor', email: doctor.email,
      });
+      return { invitation, email: doctor.email, name: doctor.displayName };
    });
+    return this.accounts.deliverInvitation(result.invitation, result.email, result.name, 'doctor');
  }
  async enrollDoctor(principal:Principal,code:string,dto:EnrollDoctorDto){
    const hospital=await this.scope(principal,code);
