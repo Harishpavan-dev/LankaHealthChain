@@ -52,10 +52,12 @@ For Gmail, use `smtp.gmail.com`, your full Gmail address as `SMTP_USERNAME`, and
 
 ## 4. Deploy on EC2
 
-1. Compile the full Compact bundle on EC2 or place a verified build at `backend/apps/worker/managed/medical-consent`. Keep it outside the committed tree.
-2. Set the private `.env.ec2` values above and configure `CONSENT_MODE=midnight`. Use `NODE_ENV=production` with a public HTTPS Keycloak issuer and HTTPS `OIDC_JWKS_URL` and `KEYCLOAK_INTERNAL_ISSUER` values if the API would otherwise use insecure HTTP. Set `CONSENT_KEYCLOAK_ISSUER` to the intended realm. Keep the verifier and proof server on the private container network.
-3. Run the repository’s existing EC2 rollout or rerun its GitHub Actions workflow. The rollout validates the artifact manifest, enables the `midnight` profile, backs up PostgreSQL, and applies migrations. For a manual Compose command, include `--profile midnight` and use `infrastructure/docker/compose.ec2.yml` with `--env-file .env.ec2`.
-4. Check the `consent-worker` service. Test email in a designated test mailbox and confirm the expected grant appears on the chosen network before enabling clinical usage.
+1. On the EC2 host, compile the full Compact bundle or place a verified build at `backend/apps/worker/managed/medical-consent`. The setup script can compile on the host if Compact 0.37.0 is installed.
+2. Run `bash scripts/deploy/setup-midnight-ec2.sh` from the project root on EC2. Choose `preview` when prompted. Preview uses the public RPC and indexer endpoints from the official network guide and does not need a Blockfrost token. The script creates a dedicated worker relayer seed in the private `.env.ec2` if one is missing.
+3. The script prints the relayer's `mn_addr_preview1...` address. Send test tNIGHT from Lace to **that address** (the tDUST in your Lace wallet belongs to Lace and does not pay the EC2 relayer's fees). Once the funds arrive, return to the EC2 terminal and continue; the script registers the relayer's NIGHT for DUST, deploys the contract, confirms it, saves the contract address, and deploys the Midnight profile.
+4. Keep `.env.ec2` and its generated wallet seed private. The script prompts for Gmail SMTP credentials without echoing the password. Test email in a designated synthetic mailbox, then verify grant and revocation on Preview. Do not use real patient records.
+
+To target Preprod instead, select `preprod` and provide working Preprod RPC/indexer endpoints with a valid provider token. Do not reuse the Preview wallet's funds or contract address on Preprod. For public HTTPS deployment, set the public Keycloak issuer and HTTPS `OIDC_JWKS_URL` and `KEYCLOAK_INTERNAL_ISSUER` as appropriate; keep the verifier and proof server on the private container network.
 
 Existing synthetic local consent remains usable with `CONSENT_MODE=local-demo` in a non-production deployment. Existing demonstration grants must be reissued for Midnight because they lack a patient signature and ledger transaction. The migrations retain their history.
 

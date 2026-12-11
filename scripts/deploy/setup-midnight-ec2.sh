@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Interactive EC2 configurator for Midnight Preprod consent + Gmail SMTP.
+# Interactive EC2 configurator for Midnight Preview/Preprod consent + Gmail SMTP.
 # Updates .env.ec2 in place, deploys the Midnight contract if needed, and rolls out the stack.
 set -euo pipefail
 
@@ -82,6 +82,7 @@ ensure_hex_secret "MIDNIGHT_VERIFIER_TOKEN"
 ensure_hex_secret "MIDNIGHT_ISSUER_SECRET"
 ensure_hex_secret "CONSENT_EMAIL_TOKEN_KEY"
 ensure_hex_secret "CONSENT_KEYCLOAK_CLIENT_SECRET"
+ensure_hex_secret "MIDNIGHT_WALLET_SEED"
 
 WEB_URL="$(get_env "WEB_BASE_URL")"
 if [ -z "$WEB_URL" ] || [[ "$WEB_URL" == *CHANGE_EC2_DOMAIN* ]]; then
@@ -89,7 +90,18 @@ if [ -z "$WEB_URL" ] || [[ "$WEB_URL" == *CHANGE_EC2_DOMAIN* ]]; then
   exit 1
 fi
 
-set_env "MIDNIGHT_NETWORK" "preprod"
+NETWORK="$(get_env "MIDNIGHT_NETWORK")"
+if [ -t 0 ]; then
+  read -rp "Midnight network [preview/preprod] (preview): " NETWORK_CHOICE
+  NETWORK="${NETWORK_CHOICE:-preview}"
+elif [ -z "$NETWORK" ] || [[ "$NETWORK" == CHANGE_* ]]; then
+  NETWORK="preview"
+fi
+if [[ "$NETWORK" != "preview" && "$NETWORK" != "preprod" ]]; then
+  echo "ERROR: MIDNIGHT_NETWORK must be preview or preprod." >&2
+  exit 1
+fi
+set_env "MIDNIGHT_NETWORK" "$NETWORK"
 set_env "MIDNIGHT_PROOF_URL" "http://midnight-proof-server:6300"
 set_env "CONSENT_APPROVAL_ORIGIN" "$WEB_URL"
 set_env "CONSENT_KEYCLOAK_ISSUER" "http://keycloak:8080/auth/realms/lankahealthchain"
@@ -102,12 +114,19 @@ if [ -z "$(get_env "SMTP_PORT")" ]; then set_env "SMTP_PORT" "465"; fi
 set_env "SMTP_IMPLICIT_TLS" "true"
 set_env "SMTP_LOCAL_TEST" "false"
 
-echo "==> Step 2: Checking Midnight Preprod & Gmail credentials in $ENV_FILE..."
-prompt_if_empty "MIDNIGHT_RPC_HTTP" "Midnight Preprod RPC HTTPS URL (with Blockfrost token)"
-prompt_if_empty "MIDNIGHT_RPC_WS" "Midnight Preprod RPC WSS URL (with Blockfrost token)"
-prompt_if_empty "MIDNIGHT_INDEXER_HTTP" "Midnight Preprod Indexer HTTPS URL (with Blockfrost token)"
-prompt_if_empty "MIDNIGHT_INDEXER_WS" "Midnight Preprod Indexer WSS URL (with Blockfrost token)"
-prompt_if_empty "MIDNIGHT_WALLET_SEED" "64-hex-char funded Midnight Preprod wallet seed" "true"
+if [ "$NETWORK" = "preview" ]; then
+  echo "==> Configuring public Midnight Preview endpoints (no Blockfrost token required)..."
+  set_env "MIDNIGHT_RPC_HTTP" "https://rpc.preview.midnight.network"
+  set_env "MIDNIGHT_RPC_WS" "wss://rpc.preview.midnight.network"
+  set_env "MIDNIGHT_INDEXER_HTTP" "https://indexer.preview.midnight.network/api/v4/graphql"
+  set_env "MIDNIGHT_INDEXER_WS" "wss://indexer.preview.midnight.network/api/v4/graphql/ws"
+else
+  echo "==> Checking Midnight Preprod & Gmail credentials in $ENV_FILE..."
+  prompt_if_empty "MIDNIGHT_RPC_HTTP" "Midnight Preprod RPC HTTPS URL (with provider token)"
+  prompt_if_empty "MIDNIGHT_RPC_WS" "Midnight Preprod RPC WSS URL (with provider token)"
+  prompt_if_empty "MIDNIGHT_INDEXER_HTTP" "Midnight Preprod Indexer HTTPS URL (with provider token)"
+  prompt_if_empty "MIDNIGHT_INDEXER_WS" "Midnight Preprod Indexer WSS URL (with provider token)"
+fi
 prompt_if_empty "SMTP_USERNAME" "Gmail address"
 prompt_if_empty "SMTP_PASSWORD" "Gmail App Password (16 chars)" "true"
 if [ -z "$(get_env "SMTP_FROM")" ]; then
@@ -137,12 +156,15 @@ if [ -z "$(get_env "MIDNIGHT_CONTRACT_ADDRESS")" ]; then
   compose_midnight build api
   compose_midnight up -d midnight-proof-server
 
-  echo "==> Relayer Midnight Preprod address:"
-  compose_midnight run --rm --no-deps consent-worker \
-    node backend/apps/worker/dist/deploy-midnight.js address
+  echo "==> Dedicated EC2 relayer address on Midnight $NETWORK:"
+  RELAYER_ADDRESS="$(compose_midnight run --rm --no-deps consent-worker \
+    node backend/apps/worker/dist/deploy-midnight.js address | tr -d '\r')"
+  echo "$RELAYER_ADDRESS"
 
   if [ -t 0 ]; then
-    read -rp "Ensure the address above is funded with Preprod tNIGHT, then press Enter to register DUST & deploy..." _
+    echo "Fund this exact address with test tNIGHT using the $NETWORK faucet or your Lace $NETWORK wallet."
+    echo "The Lace wallet's existing DUST belongs to that wallet; the EC2 relayer will register its own tNIGHT for DUST."
+    read -rp "After tNIGHT reaches this address, press Enter to register DUST and deploy..." _
   fi
 
   echo "==> Registering DUST (if needed)..."
