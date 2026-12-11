@@ -149,7 +149,7 @@ test('network approval issues a setup link redeemed by a hospital administrator'
     await admin.fill('input[name=adminFirstName]', 'Synthetic');
     await admin.fill('input[name=adminLastName]', 'Administrator');
     await admin.fill('input[name=adminEmail]', email);
-    await admin.click('button', 'Submit for approval');
+    await admin.click('button', 'Submit hospital for approval');
     await hospitalAction('Approve');
     await hospitalAction('Activate and invite');
     const setup = await eventually(() => admin.evaluate(`[...document.querySelectorAll('input')]
@@ -186,7 +186,8 @@ test('doctor records a lab result with the form and the patient can read it', { 
   try {
     await doctor.go('/doctor');
     await signIn(doctor, 'doctor', process.env.LHC_DEMO_DOCTOR_PASSWORD);
-    await doctor.fill(`${editor} input[required]`, process.env.NEXT_PUBLIC_DEMO_PATIENT_ID);
+    await doctor.fill('input[name="nic"]', '902230000V');
+    await doctor.click('button', 'Find patient');
     await doctor.click(`${editor} button`, 'Load my records for this patient');
     async function selectLabReport() {
       await eventually(() => doctor.evaluate(`(() => {
