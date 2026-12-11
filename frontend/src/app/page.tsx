@@ -27,8 +27,8 @@ export const metadata: Metadata = {
 
 const projectStatus = [
   { icon: ShieldCheck, title: 'Verified on a synthetic stack', detail: 'Six role workspaces, Keycloak sign-in, hospital enrollment, clinical revisions, referrals, local consent and audit logging.' },
-  { icon: GitBranch, title: 'Verified offline', detail: 'Cardano commitment preparation, Merkle proof generation and local verification. A confirmed Preprod anchor is pending.' },
-  { icon: FlaskConical, title: 'Midnight consent', detail: 'A patient signs the scoped decision from the portal. The API verifies the grant at a finalized ledger block.' },
+  { icon: GitBranch, title: 'Cardano Preprod anchor confirmed', detail: 'A synthetic batch was signed with Lace, confirmed on Preprod, and its exact record revision verified through the API. New batches still need authorized submission.' },
+  { icon: FlaskConical, title: 'Midnight verified on local Ledger 9', detail: 'Synthetic grant and revocation completed in an isolated Ledger 9 flow. Public testnet deployment and production patient-witness integration remain.' },
 ];
 
 const exchangePrinciples = [
@@ -103,7 +103,7 @@ export default function Home() {
             <SectionIntro title="Verify integrity. Keep medical records private.">A Merkle root represents a batch of record commitments. An inclusion proof lets someone check a particular revision against that batch.</SectionIntro>
             <ol className="lh-tech-path"><li>Canonical record</li><li>Randomized commitment</li><li>Merkle root</li><li>Cardano batch anchor</li></ol>
             <p>Batching can reduce anchoring transactions. Clinical contents, patient identifiers and nonces stay off-chain. The proof checks consistency with the committed revision. A clinician evaluates the record’s medical accuracy.</p>
-            <p>This exhibit computes a local proof. A Preprod confirmation requires a separate operator submission and independently verified transaction.</p>
+            <p>This exhibit computes a local proof. One synthetic batch has also been confirmed on Cardano Preprod and its exact revision verified. Each new batch still needs an authorized operator submission and confirmation.</p>
           </div>
           <MerkleExplorer />
         </section>
@@ -111,7 +111,7 @@ export default function Home() {
           <div>
             <p className="lh-tech-label violet"><LockKeyhole aria-hidden="true" /> Midnight consent</p>
             <SectionIntro title="Patient consent without public exposure.">Midnight uses Compact circuits to verify patient signatures and manage opaque grant and revocation state. The application checks doctor eligibility, hospital assignment and record scope.</SectionIntro>
-            <p>The local demo evaluates consent in NestJS. The Compact prototype has compiled. A deployed contract, patient-held witness integration and finalized-state checks are needed before enabling consent-dependent production exchange.</p>
+            <p>The interactive exhibit below is a local simulation. Separately, an isolated Ledger 9 test completed the synthetic grant and revocation flow. Public testnet deployment, patient-held witness integration and production acceptance are still required before clinical use.</p>
           </div>
           <MidnightExplorer />
         </section>

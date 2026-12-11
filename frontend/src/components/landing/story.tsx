@@ -105,11 +105,11 @@ export function StoryChapters() {
         </ol>
         <div className="lh-story-technology">
           <h3 className="lh-tech-label"><Binary aria-hidden="true" /> Cardano checks the record version</h3>
-          <p>When Northern Hospital registers Arun’s blood test with the exchange, the app creates a digital fingerprint for that version. A confirmed Cardano batch would give Venus Hospital an independent reference to check that the result it receives matches the registered version.</p>
+          <p>When Northern Hospital registers Arun’s blood test with the exchange, the app creates a digital fingerprint for that version. A confirmed Cardano batch gives Venus Hospital an independent reference to check that the result it receives matches the registered version.</p>
           <details className="lh-details">
             <summary>How the Merkle proof works</summary>
-            <p>A private random value (nonce) is mixed into the SHA-256 fingerprint. A background worker combines fingerprints into one Merkle root. The planned Cardano Preprod transaction carries the batch root and batch metadata. The report, nonce and inclusion proof stay off-chain.</p>
-            <p>The inclusion proof ties Arun’s exact blood-test revision to that root. If a result changes, the fingerprint changes and the proof fails. The demo computes and verifies proofs locally. A confirmed Preprod anchor is pending.</p>
+            <p>A private random value (nonce) is mixed into the SHA-256 fingerprint. A background worker combines fingerprints into one Merkle root. The Cardano Preprod transaction carries the batch root and batch metadata. The report, nonce and inclusion proof stay off-chain.</p>
+            <p>The inclusion proof ties Arun’s exact blood-test revision to that root. If a result changes, the fingerprint changes and the proof fails. Local proof checks passed, and one synthetic batch has been confirmed and verified on Preprod. Each new batch still requires authorized operator submission.</p>
           </details>
           <a href="#cardano">Try the local Merkle proof</a>
         </div>
@@ -123,7 +123,7 @@ export function StoryChapters() {
         <details className="lh-details">
           <summary>How the private grant works</summary>
           <p>The Compact prototype uses a secret intended to stay on Arun’s device and a commitment to the request scope to derive an opaque grant key. The contract records whether that key is active. Approval activates the grant, verification checks its state, and revocation switches it off. The 60-minute expiry is an API check.</p>
-          <p>In the story demo, approval and revocation run in the browser. The Compact prototype has compiled. Deployment and live proof verification are pending.</p>
+          <p>In the story demo, approval and revocation run in the browser as a simulation. Separately, the compiled Compact contract completed a synthetic grant and revocation flow on an isolated Ledger 9 network. Public testnet deployment and live proof verification remain.</p>
         </details>
         <a href="#midnight">Try the local consent simulation</a>
       </div>

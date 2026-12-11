@@ -38,7 +38,7 @@ export function MidnightExplorer() {
   const [status, setStatus] = useState<keyof typeof states>('idle');
 
   return <div className="lh-exhibit lh-private">
-    <p className="lh-exhibit-label"><LockKeyhole aria-hidden="true" /> Local consent simulation · Midnight verification proposed</p>
+    <p className="lh-exhibit-label"><LockKeyhole aria-hidden="true" /> Local consent simulation · Isolated Ledger 9 flow verified; public testnet deployment pending</p>
     <div className="lh-private-actors">
       <div><UserRound aria-hidden="true" /><div><strong>Dr. Anjali</strong><span>Requesting clinician</span></div></div>
       <ArrowRight aria-hidden="true" />
